@@ -1,0 +1,327 @@
+{
+  "entities": {
+    "SchoolLicense": {
+      "title": "SchoolLicense",
+      "description": "Permanent server-side license status record for a school, keyed uniquely by normalized NPSN.",
+      "type": "object",
+      "properties": {
+        "npsn": {
+          "type": "string",
+          "description": "Unique normalized NPSN identifier of the school (matches document ID)."
+        },
+        "namaSekolah": {
+          "type": "string",
+          "description": "Official school name."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DEMO", "PENDING_VERIFICATION", "ACTIVE", "EXPIRED"],
+          "description": "Current license status of the school."
+        },
+        "registeredAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp when the school was first registered."
+        },
+        "activatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp when the active license was last activated."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp when the 365-day license expires."
+        },
+        "activatedBy": {
+          "type": "string",
+          "description": "Developer/Super Admin label who activated the license."
+        },
+        "hasPendingSubmission": {
+          "type": "boolean",
+          "description": "Flag indicating whether a DANA payment confirmation proof has been submitted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp of the most recent update."
+        }
+      },
+      "required": ["npsn", "namaSekolah", "status", "registeredAt", "updatedAt"]
+    },
+    "LicenseSubmission": {
+      "title": "LicenseSubmission",
+      "description": "Private DANA payment confirmation proof and contact PII for a school license verification request, keyed by normalized NPSN.",
+      "type": "object",
+      "properties": {
+        "npsn": {
+          "type": "string",
+          "description": "Normalized NPSN matching the parent school license document ID."
+        },
+        "namaSekolah": {
+          "type": "string",
+          "description": "School name submitted on the confirmation form."
+        },
+        "namaPengirimDana": {
+          "type": "string",
+          "description": "DANA sender account name."
+        },
+        "noWaSekolah": {
+          "type": "string",
+          "description": "Active WhatsApp number of the school operator."
+        },
+        "buktiTransferDataUrl": {
+          "type": "string",
+          "description": "Compressed image data URL of the DANA transfer proof."
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp when the payment confirmation was submitted."
+        }
+      },
+      "required": ["npsn", "namaSekolah", "namaPengirimDana", "noWaSekolah", "submittedAt"]
+    },
+    "SchoolCloudProfile": {
+      "title": "SchoolCloudProfile",
+      "description": "Cloud-first persistent school identity profile, GTK account roster, and school security configuration keyed uniquely by normalized NPSN.",
+      "type": "object",
+      "properties": {
+        "npsn": {
+          "type": "string",
+          "description": "Unique normalized NPSN matching document ID."
+        },
+        "school": {
+          "type": "object",
+          "description": "School profile metadata including jenjang, namaSekolah, kop details, and compressed logos."
+        },
+        "users": {
+          "type": "array",
+          "description": "School GTK and Admin accounts with SHA-256 salted PIN hashes."
+        },
+        "security": {
+          "type": "object",
+          "description": "School security settings (schoolLockEnabled and SHA-256 role PIN hashes)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp of last update."
+        }
+      },
+      "required": ["npsn", "school", "users", "updatedAt"]
+    },
+    "SchoolAccountLookup": {
+      "title": "SchoolAccountLookup",
+      "description": "Hashed identifier lookup index (SHA-256 of username/email/NIP/NUPTK) mapping login credentials directly to a school's NPSN and account ID without exposing public account lists.",
+      "type": "object",
+      "properties": {
+        "lookupKey": {
+          "type": "string",
+          "description": "64-char SHA-256 hex key matching the document ID."
+        },
+        "npsn": {
+          "type": "string",
+          "description": "Normalized NPSN of the school owning this account."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Account ID inside schoolProfiles/{npsn}.users."
+        },
+        "username": {
+          "type": "string",
+          "description": "Primary username of the account."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN", "GURU", "WALI_KELAS"],
+          "description": "Primary role of the account."
+        },
+        "pinHash": {
+          "type": "string",
+          "description": "Optional SHA-256 salted personal PIN hash."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "False when the GTK account has been deactivated/deleted by School Admin."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp of last update."
+        }
+      },
+      "required": ["lookupKey", "npsn", "userId", "username", "role", "active", "updatedAt"]
+    },
+    "SchoolWorkspaceModule": {
+      "title": "SchoolWorkspaceModule",
+      "description": "NPSN-scoped modular cloud document storing master curriculum data, CP/TP/ATP, or per-class students, grades, wali records, and attendance records.",
+      "type": "object",
+      "properties": {
+        "npsn": {
+          "type": "string",
+          "description": "Normalized NPSN of the owning school matching parent /schoolProfiles/{npsn}."
+        },
+        "docKey": {
+          "type": "string",
+          "description": "Deterministic workspace module key matching document ID (master, cptp, students__<classId>, grades__<classId>, wali__<classId>, attendance__<classId>)."
+        },
+        "docType": {
+          "type": "string",
+          "enum": ["master", "cptp", "students", "grades", "wali", "attendance"],
+          "description": "Strict discriminator for the workspace document payload shape."
+        },
+        "classId": {
+          "type": "string",
+          "description": "Class/rombel ID for per-class sharded workspace documents."
+        },
+        "subjects": {
+          "type": "array",
+          "description": "School subject catalog (when docType is master)."
+        },
+        "ekskulOptions": {
+          "type": "array",
+          "description": "Extracurricular catalog (when docType is master)."
+        },
+        "classes": {
+          "type": "array",
+          "description": "Class/rombel definitions and wali assignments (when docType is master)."
+        },
+        "plottings": {
+          "type": "array",
+          "description": "Teacher-subject-class assignments (when docType is master)."
+        },
+        "ekskulPlottings": {
+          "type": "array",
+          "description": "Extracurricular pembina assignments (when docType is master)."
+        },
+        "p5Projects": {
+          "type": "array",
+          "description": "Kokurikuler / P5 project templates (when docType is master)."
+        },
+        "pklPartners": {
+          "type": "array",
+          "description": "SMK PKL industry partner catalog (when docType is master)."
+        },
+        "masterCPTP": {
+          "type": "array",
+          "description": "Master CP, TP & ATP records (when docType is cptp)."
+        },
+        "items": {
+          "type": "array",
+          "description": "Per-class students or student subject grades array (when docType is students or grades)."
+        },
+        "waliRecords": {
+          "type": "array",
+          "description": "Per-class Wali Kelas records: attendance recap, ekskul, P5, notes, promotion status (when docType is wali)."
+        },
+        "paudRecords": {
+          "type": "array",
+          "description": "Per-class PAUD narrative assessment records (when docType is wali)."
+        },
+        "pklRecords": {
+          "type": "array",
+          "description": "Per-class SMK PKL student records (when docType is wali)."
+        },
+        "dailyAttendances": {
+          "type": "array",
+          "description": "Per-class daily attendance sheets (when docType is attendance)."
+        },
+        "qrAttendanceSessions": {
+          "type": "array",
+          "description": "Per-class QR attendance scan sessions (when docType is attendance)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp of the most recent server persistence."
+        }
+      },
+      "required": ["npsn", "docKey", "docType", "updatedAt"]
+    },
+    "SuperAdminConfig": {
+      "title": "SuperAdminConfig",
+      "description": "Server-side Super Admin configuration document.",
+      "type": "object",
+      "properties": {
+        "superAdminPinHash": {
+          "type": "string",
+          "description": "SHA-256 hash of custom Super Admin PIN."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp of last update."
+        }
+      },
+      "required": ["updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Super Admin user record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address of the Super Admin."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Administrative role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp when admin access was granted."
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/schoolLicenses/{npsn}": {
+      "schema": {
+        "$ref": "#/entities/SchoolLicense"
+      },
+      "description": "School license registry keyed uniquely by normalized NPSN to prevent duplicate school entries."
+    },
+    "/licenseSubmissions/{npsn}": {
+      "schema": {
+        "$ref": "#/entities/LicenseSubmission"
+      },
+      "description": "Private DANA payment proofs and operator WhatsApp numbers, readable and deletable strictly by Super Admin."
+    },
+    "/schoolProfiles/{npsn}": {
+      "schema": {
+        "$ref": "#/entities/SchoolCloudProfile"
+      },
+      "description": "Cloud-first persistent school identity, GTK roster, and security settings keyed by unique NPSN."
+    },
+    "/schoolProfiles/{npsn}/workspace/{docKey}": {
+      "schema": {
+        "$ref": "#/entities/SchoolWorkspaceModule"
+      },
+      "description": "Full-cloud NPSN-isolated workspace subcollection storing master curriculum, CP/TP/ATP, per-class students, grades, wali records, and attendance."
+    },
+    "/schoolAccountIndex/{lookupKey}": {
+      "schema": {
+        "$ref": "#/entities/SchoolAccountLookup"
+      },
+      "description": "Hashed identifier lookup index enabling direct cloud login by username, NIP, NUPTK, or email across any device."
+    },
+    "/appConfig/superAdmin": {
+      "schema": {
+        "$ref": "#/entities/SuperAdminConfig"
+      },
+      "description": "Super Admin configuration stored securely on the server."
+    },
+    "/admins/{uid}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Super Admin RBAC allowlist keyed by Firebase Auth UID."
+    }
+  }
+}

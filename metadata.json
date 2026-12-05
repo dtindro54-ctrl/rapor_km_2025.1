@@ -1,0 +1,6 @@
+{
+  "name": "e-Rapor Kurikulum Merdeka 2025.1",
+  "description": "Sistem Informasi Penilaian dan Pelaporan Hasil Belajar Kurikulum Merdeka 2025.1 Standar Nasional Kemendikdasmen untuk jenjang PAUD, SD, SMP, SMA, dan SMK.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

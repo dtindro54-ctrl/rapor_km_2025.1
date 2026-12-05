@@ -1,0 +1,375 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        (
+          request.auth.token.email == "indro687@gmail.com" &&
+          request.auth.token.email_verified == true
+        ) ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin'
+        )
+      );
+    }
+
+    function isValidNpsnId(npsn) {
+      return npsn is string &&
+        npsn.size() >= 4 &&
+        npsn.size() <= 32 &&
+        npsn.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidLookupKey(lookupKey) {
+      return lookupKey is string &&
+        lookupKey.size() == 64 &&
+        lookupKey.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidWorkspaceDocKey(docKey) {
+      return docKey is string &&
+        docKey.size() >= 3 &&
+        docKey.size() <= 128 &&
+        docKey.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidIsoTimestamp(val) {
+      return val is string &&
+        val.size() >= 10 &&
+        val.size() <= 40 &&
+        val.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z$');
+    }
+
+    function isValidLicenseStatus(status) {
+      return status in ['DEMO', 'PENDING_VERIFICATION', 'ACTIVE', 'EXPIRED'];
+    }
+
+    function isValidUserRole(role) {
+      return role in ['ADMIN', 'GURU', 'WALI_KELAS'];
+    }
+
+    function isValidJenjang(jenjang) {
+      return jenjang in ['PAUD', 'SD', 'SMP', 'SMA', 'SMK'];
+    }
+
+    function schoolProfileExists(npsn) {
+      return exists(/databases/$(database)/documents/schoolProfiles/$(npsn));
+    }
+
+    function isValidSchoolLicense(data, npsn) {
+      return data.keys().hasAll(['npsn', 'namaSekolah', 'status', 'registeredAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'npsn',
+          'namaSekolah',
+          'status',
+          'registeredAt',
+          'activatedAt',
+          'expiresAt',
+          'activatedBy',
+          'hasPendingSubmission',
+          'updatedAt'
+        ]) &&
+        data.npsn is string && data.npsn == npsn &&
+        data.namaSekolah is string && data.namaSekolah.size() >= 1 && data.namaSekolah.size() <= 200 &&
+        isValidLicenseStatus(data.status) &&
+        isValidIsoTimestamp(data.registeredAt) &&
+        isValidIsoTimestamp(data.updatedAt) &&
+        (!('activatedAt' in data) || isValidIsoTimestamp(data.activatedAt)) &&
+        (!('expiresAt' in data) || isValidIsoTimestamp(data.expiresAt)) &&
+        (!('activatedBy' in data) || (data.activatedBy is string && data.activatedBy.size() <= 120)) &&
+        (!('hasPendingSubmission' in data) || data.hasPendingSubmission is bool);
+    }
+
+    function isValidPublicDemoCreate(data) {
+      return (
+          (data.status == 'DEMO' && (!('hasPendingSubmission' in data) || data.hasPendingSubmission == false)) ||
+          (data.status == 'PENDING_VERIFICATION' && data.hasPendingSubmission == true)
+        ) &&
+        !('activatedAt' in data) &&
+        !('expiresAt' in data) &&
+        !('activatedBy' in data);
+    }
+
+    function isValidPublicSchoolUpdate(newData, oldData) {
+      return newData.npsn == oldData.npsn &&
+        newData.registeredAt == oldData.registeredAt &&
+        (!('activatedAt' in newData) ? !('activatedAt' in oldData) : ('activatedAt' in oldData && newData.activatedAt == oldData.activatedAt)) &&
+        (!('expiresAt' in newData) ? !('expiresAt' in oldData) : ('expiresAt' in oldData && newData.expiresAt == oldData.expiresAt)) &&
+        (!('activatedBy' in newData) ? !('activatedBy' in oldData) : ('activatedBy' in oldData && newData.activatedBy == oldData.activatedBy)) &&
+        (
+          newData.status == oldData.status ||
+          (oldData.status != 'ACTIVE' && newData.status == 'PENDING_VERIFICATION' && newData.hasPendingSubmission == true)
+        );
+    }
+
+    function isValidLicenseSubmission(data, npsn) {
+      return data.keys().hasAll(['npsn', 'namaSekolah', 'namaPengirimDana', 'noWaSekolah', 'submittedAt']) &&
+        data.keys().hasOnly([
+          'npsn',
+          'namaSekolah',
+          'namaPengirimDana',
+          'noWaSekolah',
+          'buktiTransferDataUrl',
+          'submittedAt'
+        ]) &&
+        data.npsn is string && data.npsn == npsn &&
+        data.namaSekolah is string && data.namaSekolah.size() >= 1 && data.namaSekolah.size() <= 200 &&
+        data.namaPengirimDana is string && data.namaPengirimDana.size() >= 1 && data.namaPengirimDana.size() <= 150 &&
+        data.noWaSekolah is string && data.noWaSekolah.size() >= 6 && data.noWaSekolah.size() <= 30 &&
+        isValidIsoTimestamp(data.submittedAt) &&
+        (
+          !('buktiTransferDataUrl' in data) ||
+          (
+            data.buktiTransferDataUrl is string &&
+            data.buktiTransferDataUrl.size() <= 650000 &&
+            (
+              data.buktiTransferDataUrl.size() == 0 ||
+              (data.buktiTransferDataUrl.size() > 22 && data.buktiTransferDataUrl[0:11] == 'data:image/')
+            )
+          )
+        );
+    }
+
+    function isValidSchoolProfileDoc(data, npsn) {
+      return data.keys().hasAll(['npsn', 'school', 'users', 'updatedAt']) &&
+        data.keys().hasOnly(['npsn', 'school', 'users', 'security', 'updatedAt']) &&
+        data.npsn is string && data.npsn == npsn &&
+        data.school is map &&
+        data.school.namaSekolah is string &&
+        data.school.namaSekolah.size() >= 1 &&
+        data.school.namaSekolah.size() <= 200 &&
+        data.school.npsn is string &&
+        data.school.npsn.size() >= 4 &&
+        data.school.npsn.size() <= 32 &&
+        isValidJenjang(data.school.jenjang) &&
+        data.users is list &&
+        data.users.size() >= 1 &&
+        data.users.size() <= 300 &&
+        (!('security' in data) || data.security is map) &&
+        isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkspaceMaster(data) {
+      return data.docKey == 'master' &&
+        data.docType == 'master' &&
+        data.keys().hasAll([
+          'npsn',
+          'docKey',
+          'docType',
+          'subjects',
+          'ekskulOptions',
+          'classes',
+          'plottings',
+          'ekskulPlottings',
+          'p5Projects',
+          'pklPartners',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'npsn',
+          'docKey',
+          'docType',
+          'subjects',
+          'ekskulOptions',
+          'classes',
+          'plottings',
+          'ekskulPlottings',
+          'p5Projects',
+          'pklPartners',
+          'updatedAt'
+        ]) &&
+        data.subjects is list && data.subjects.size() <= 200 &&
+        data.ekskulOptions is list && data.ekskulOptions.size() <= 100 &&
+        data.classes is list && data.classes.size() <= 150 &&
+        data.plottings is list && data.plottings.size() <= 1500 &&
+        data.ekskulPlottings is list && data.ekskulPlottings.size() <= 300 &&
+        data.p5Projects is list && data.p5Projects.size() <= 50 &&
+        data.pklPartners is list && data.pklPartners.size() <= 200;
+    }
+
+    function isValidWorkspaceCptp(data) {
+      return data.docKey == 'cptp' &&
+        data.docType == 'cptp' &&
+        data.keys().hasAll(['npsn', 'docKey', 'docType', 'masterCPTP', 'updatedAt']) &&
+        data.keys().hasOnly(['npsn', 'docKey', 'docType', 'masterCPTP', 'updatedAt']) &&
+        data.masterCPTP is list && data.masterCPTP.size() <= 200;
+    }
+
+    function isValidWorkspaceStudents(data) {
+      return data.docType == 'students' &&
+        data.docKey.matches('^students__[a-zA-Z0-9_-]{1,100}$') &&
+        data.keys().hasAll(['npsn', 'docKey', 'docType', 'classId', 'items', 'updatedAt']) &&
+        data.keys().hasOnly(['npsn', 'docKey', 'docType', 'classId', 'items', 'updatedAt']) &&
+        data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 100 &&
+        data.items is list && data.items.size() <= 2000;
+    }
+
+    function isValidWorkspaceGrades(data) {
+      return data.docType == 'grades' &&
+        data.docKey.matches('^grades__[a-zA-Z0-9_-]{1,100}$') &&
+        data.keys().hasAll(['npsn', 'docKey', 'docType', 'classId', 'items', 'updatedAt']) &&
+        data.keys().hasOnly(['npsn', 'docKey', 'docType', 'classId', 'items', 'updatedAt']) &&
+        data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 100 &&
+        data.items is list && data.items.size() <= 2000;
+    }
+
+    function isValidWorkspaceWali(data) {
+      return data.docType == 'wali' &&
+        data.docKey.matches('^wali__[a-zA-Z0-9_-]{1,100}$') &&
+        data.keys().hasAll(['npsn', 'docKey', 'docType', 'classId', 'waliRecords', 'paudRecords', 'pklRecords', 'updatedAt']) &&
+        data.keys().hasOnly(['npsn', 'docKey', 'docType', 'classId', 'waliRecords', 'paudRecords', 'pklRecords', 'updatedAt']) &&
+        data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 100 &&
+        data.waliRecords is list && data.waliRecords.size() <= 200 &&
+        data.paudRecords is list && data.paudRecords.size() <= 200 &&
+        data.pklRecords is list && data.pklRecords.size() <= 200;
+    }
+
+    function isValidWorkspaceAttendance(data) {
+      return data.docType == 'attendance' &&
+        data.docKey.matches('^attendance__[a-zA-Z0-9_-]{1,100}$') &&
+        data.keys().hasAll(['npsn', 'docKey', 'docType', 'classId', 'dailyAttendances', 'qrAttendanceSessions', 'updatedAt']) &&
+        data.keys().hasOnly(['npsn', 'docKey', 'docType', 'classId', 'dailyAttendances', 'qrAttendanceSessions', 'updatedAt']) &&
+        data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 100 &&
+        data.dailyAttendances is list && data.dailyAttendances.size() <= 400 &&
+        data.qrAttendanceSessions is list && data.qrAttendanceSessions.size() <= 600;
+    }
+
+    function isValidSchoolWorkspaceDoc(data, npsn, docKey) {
+      return data.npsn is string && data.npsn == npsn &&
+        data.docKey is string && data.docKey == docKey &&
+        isValidIsoTimestamp(data.updatedAt) &&
+        (
+          isValidWorkspaceMaster(data) ||
+          isValidWorkspaceCptp(data) ||
+          isValidWorkspaceStudents(data) ||
+          isValidWorkspaceGrades(data) ||
+          isValidWorkspaceWali(data) ||
+          isValidWorkspaceAttendance(data)
+        );
+    }
+
+    function isValidAccountIndexDoc(data, lookupKey) {
+      return data.keys().hasAll(['lookupKey', 'npsn', 'userId', 'username', 'role', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['lookupKey', 'npsn', 'userId', 'username', 'role', 'pinHash', 'active', 'updatedAt']) &&
+        data.lookupKey is string && data.lookupKey == lookupKey &&
+        isValidNpsnId(data.npsn) &&
+        data.userId is string && data.userId.size() >= 3 && data.userId.size() <= 100 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 100 &&
+        isValidUserRole(data.role) &&
+        data.active is bool &&
+        isValidIsoTimestamp(data.updatedAt) &&
+        (!('pinHash' in data) || (data.pinHash is string && data.pinHash.size() <= 128));
+    }
+
+    function isValidSuperAdminConfig(data) {
+      return data.keys().hasAll(['updatedAt']) &&
+        data.keys().hasOnly(['superAdminPinHash', 'updatedAt']) &&
+        isValidIsoTimestamp(data.updatedAt) &&
+        (!('superAdminPinHash' in data) || (data.superAdminPinHash is string && data.superAdminPinHash.size() == 64));
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
+        data.role == 'admin' &&
+        isValidIsoTimestamp(data.createdAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /schoolLicenses/{npsn} {
+      allow get: if isValidNpsnId(npsn);
+      allow list: if isAdmin();
+
+      allow create: if isValidNpsnId(npsn) &&
+        isValidSchoolLicense(request.resource.data, npsn) &&
+        (isAdmin() || isValidPublicDemoCreate(request.resource.data));
+
+      allow update: if isValidNpsnId(npsn) &&
+        isValidSchoolLicense(request.resource.data, npsn) &&
+        (isAdmin() || isValidPublicSchoolUpdate(request.resource.data, resource.data));
+
+      allow delete: if isAdmin();
+    }
+
+    match /licenseSubmissions/{npsn} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidNpsnId(npsn) &&
+        isValidLicenseSubmission(request.resource.data, npsn);
+      allow delete: if isAdmin();
+    }
+
+    match /schoolProfiles/{npsn} {
+      allow get: if isValidNpsnId(npsn);
+      allow list: if isAdmin();
+      allow create, update: if isValidNpsnId(npsn) &&
+        isValidSchoolProfileDoc(request.resource.data, npsn);
+      allow delete: if isAdmin();
+
+      match /workspace/{docKey} {
+        allow get: if isValidNpsnId(npsn) &&
+          isValidWorkspaceDocKey(docKey) &&
+          schoolProfileExists(npsn);
+        allow list: if isAdmin();
+
+        allow create: if isValidNpsnId(npsn) &&
+          isValidWorkspaceDocKey(docKey) &&
+          isValidSchoolWorkspaceDoc(request.resource.data, npsn, docKey) &&
+          schoolProfileExists(npsn);
+
+        allow update: if isValidNpsnId(npsn) &&
+          isValidWorkspaceDocKey(docKey) &&
+          isValidSchoolWorkspaceDoc(request.resource.data, npsn, docKey) &&
+          request.resource.data.npsn == resource.data.npsn &&
+          request.resource.data.docKey == resource.data.docKey &&
+          request.resource.data.docType == resource.data.docType &&
+          schoolProfileExists(npsn);
+
+        allow delete: if isAdmin() && isValidNpsnId(npsn) && isValidWorkspaceDocKey(docKey);
+      }
+    }
+
+    match /schoolAccountIndex/{lookupKey} {
+      allow get: if isValidLookupKey(lookupKey);
+      allow list: if isAdmin();
+      allow create: if isValidLookupKey(lookupKey) &&
+        isValidAccountIndexDoc(request.resource.data, lookupKey);
+      allow update: if isValidLookupKey(lookupKey) &&
+        isValidAccountIndexDoc(request.resource.data, lookupKey) &&
+        (isAdmin() || request.resource.data.npsn == resource.data.npsn);
+      allow delete: if isAdmin();
+    }
+
+    match /appConfig/superAdmin {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidSuperAdminConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if isAdmin() || (isAuthenticated() && request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidAdminUser(request.resource.data);
+      allow delete: if isAdmin();
+    }
+  }
+}
