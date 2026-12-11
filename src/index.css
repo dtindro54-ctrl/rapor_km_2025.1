@@ -4,9 +4,9 @@
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --color-kemdik: #0d47a1;
-  --color-kemdik-dark: #09367c;
-  --color-kemdik-light: #e8f0fe;
+  --color-kemdik: #0b5ed7;
+  --color-kemdik-dark: #084298;
+  --color-kemdik-light: #e7f1ff;
 }
 
 @layer base {
@@ -16,8 +16,8 @@
   }
 
   body {
-    background-color: #f6f8fb;
-    color: #0f172a;
+    background-color: #f4f6f9;
+    color: #1e293b;
     transition: background-color 150ms ease, color 150ms ease;
   }
 
@@ -29,6 +29,21 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Subtle dark scrollbar for Kemendikdasmen dark navy sidebar */
+.kemdik-sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.kemdik-sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.kemdik-sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+.kemdik-sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
 }
 
 /* Official A4 Document Preview Styling — Always Crisp White Paper & Black Ink */

@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowLeft,
+  Info,
 } from 'lucide-react';
 import {
   ERaporStore,
@@ -196,30 +197,29 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
   };
 
   return (
-    <div className="min-h-screen bg-[#f6f8fb] dark:bg-[#0f172a] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
-      {/* Official Top Strip */}
-      <header className="bg-white dark:bg-[#1e293b] border-b border-slate-200 dark:border-slate-700 px-6 lg:px-10 py-4 flex items-center justify-between gap-4 transition-colors">
+    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#0f172a] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
+      {/* Official Kemendikdasmen Blue Top Navbar */}
+      <header className="bg-[#0b5ed7] dark:bg-[#0f172a] border-b border-[#084298] dark:border-slate-800 text-white px-4 lg:px-8 h-14 flex items-center justify-between gap-4 transition-colors">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-[#0d47a1] flex items-center justify-center text-white shrink-0">
-            <GraduationCap className="w-5 h-5" />
+          <div className="w-8 h-8 rounded bg-white/15 border border-white/25 flex items-center justify-center text-white shrink-0">
+            <GraduationCap className="w-4 h-4" />
           </div>
-          <span className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
-            e-Rapor Kurikulum Merdeka 2025.1
-          </span>
+          <div className="min-w-0 leading-tight">
+            <p className="text-sm font-bold tracking-tight text-white truncate">
+              e-Rapor Kurikulum Merdeka 2025.1
+            </p>
+            <p className="hidden sm:block text-[11px] text-blue-100/90 dark:text-slate-400 truncate">
+              Standar Kemendikdasmen · PAUD / SD / SMP / SMA / SMK
+            </p>
+          </div>
         </div>
 
-        <div className="hidden xl:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
-          <span>Standar Nasional Kemendikdasmen</span>
-          <span aria-hidden="true">·</span>
-          <span>PAUD / SD / SMP / SMA / SMK</span>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <div
-            className={`inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-md border whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border whitespace-nowrap ${
               onlineStatus.isOnline
-                ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800'
-                : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700'
+                ? 'text-white bg-white/15 border-white/25 dark:text-emerald-300 dark:bg-emerald-950/60 dark:border-emerald-800'
+                : 'text-amber-100 bg-amber-500/30 border-amber-300/50 dark:text-amber-300 dark:bg-amber-950/60 dark:border-amber-700'
             }`}
             title={
               onlineStatus.isOnline
@@ -232,10 +232,10 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
             ) : (
               <WifiOff className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span>{onlineStatus.isOnline ? 'Online' : 'Offline'}</span>
+            <span className="hidden sm:inline">{onlineStatus.isOnline ? 'Online' : 'Offline'}</span>
           </div>
 
-          <PWAInstallButton compact />
+          <PWAInstallButton compact onBlueHeader />
 
           <button
             type="button"
@@ -243,24 +243,24 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
               setViewMode('register');
               setRegError('');
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               viewMode === 'register'
-                ? 'bg-[#e8f0fe] dark:bg-blue-950/70 text-[#0d47a1] dark:text-blue-300 border-[#0d47a1]/40 dark:border-blue-700'
-                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-[#0d47a1]'
+                ? 'bg-white text-[#084298] border-white dark:bg-blue-950 dark:text-blue-200 dark:border-blue-700'
+                : 'bg-white/10 hover:bg-white/20 text-white border-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700'
             }`}
           >
             <Building2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Daftar Sekolah Baru</span>
+            <span className="hidden md:inline">Daftar Sekolah Baru</span>
           </button>
 
           {!license.isActive && (
             <button
               type="button"
               onClick={() => license.openActivationModal()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#0d47a1] hover:bg-[#09367c] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#084298] bg-white hover:bg-blue-50 dark:text-white dark:bg-[#0b5ed7] dark:hover:bg-[#084298] rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Aktivasi Lisensi</span>
+              <span className="hidden md:inline">Aktivasi Lisensi</span>
             </button>
           )}
 
@@ -269,14 +269,14 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
               <button
                 type="button"
                 onClick={() => setConfirmReset(true)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#0d47a1] dark:hover:text-blue-400 px-3 py-2 rounded-md border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 hover:border-[#0d47a1]/40 transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90 hover:text-white px-2.5 py-1.5 rounded border border-white/20 bg-white/10 hover:bg-white/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Reset Data Uji Coba</span>
+                <span className="hidden lg:inline">Reset Demo</span>
               </button>
             ) : (
-              <div className="flex items-center gap-1.5 text-xs bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 rounded-md px-2.5 py-1.5">
-                <span className="text-amber-800 dark:text-amber-300 font-medium whitespace-nowrap">
+              <div className="flex items-center gap-1.5 text-xs bg-amber-50 dark:bg-amber-950/90 border border-amber-300 dark:border-amber-700 rounded px-2 py-1">
+                <span className="text-amber-900 dark:text-amber-200 font-medium whitespace-nowrap">
                   Reset?
                 </span>
                 <button
@@ -306,27 +306,28 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
           <button
             type="button"
             onClick={onToggleTheme}
-            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center justify-center w-8 h-8 text-white bg-white/10 hover:bg-white/20 dark:bg-slate-800 dark:hover:bg-slate-700 border border-white/20 dark:border-slate-700 rounded transition-colors shrink-0 cursor-pointer"
             title={isDark ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap (Nyaman Mata)'}
             aria-label={isDark ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
           >
             {isDark ? (
-              <Sun className="w-3.5 h-3.5 text-amber-400" />
+              <Sun className="w-3.5 h-3.5 text-amber-300" />
             ) : (
-              <Moon className="w-3.5 h-3.5 text-[#0d47a1]" />
+              <Moon className="w-3.5 h-3.5 text-white" />
             )}
           </button>
         </div>
       </header>
 
-      {/* Centered Clean Workspace */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-6 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Institutional Context */}
-        <section className="lg:col-span-6 space-y-6">
-          <div className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-xl p-7">
-            <div className="flex items-center gap-3 pb-5 border-b border-slate-200 dark:border-slate-700">
+      {/* Kemendikdasmen Institutional Portal Workspace */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Left: Informasi Satuan Pendidikan & Panduan Masuk (AdminLTE Box) */}
+        <section className="lg:col-span-5 flex flex-col">
+          <div className="flex-1 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 border-t-4 border-t-[#0b5ed7] rounded-md overflow-hidden flex flex-col">
+            {/* School / Portal Identity Block */}
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 flex items-center gap-3.5">
               {!isDemoPlaceholderSchool && state.school.logoKiri ? (
-                <div className="w-12 h-12 rounded-md bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0">
+                <div className="w-12 h-12 rounded bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0">
                   <img
                     src={state.school.logoKiri}
                     alt="Logo Pemerintah Daerah"
@@ -334,95 +335,172 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                   />
                 </div>
               ) : (
-                <div className="w-12 h-12 rounded-md bg-[#e8f0fe] dark:bg-blue-950/70 text-[#0d47a1] dark:text-blue-400 flex items-center justify-center shrink-0">
+                <div className="w-12 h-12 rounded bg-[#e7f1ff] dark:bg-blue-950/70 text-[#0b5ed7] dark:text-blue-400 border border-blue-200/70 dark:border-blue-800/60 flex items-center justify-center shrink-0">
                   <Building2 className="w-6 h-6" />
                 </div>
               )}
               <div className="min-w-0">
                 {isDemoPlaceholderSchool ? (
                   <>
-                    <p className="text-xs font-medium text-[#0d47a1] dark:text-blue-400 truncate">
-                      Autentikasi Cloud-First · Semua Perangkat
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#0b5ed7] dark:text-blue-400 truncate">
+                      Portal Autentikasi Cloud-First
                     </p>
-                    <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
-                      Portal Login Satuan Pendidikan
+                    <h1 className="text-base font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
+                      e-Rapor Satuan Pendidikan
                     </h1>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Masuk dengan Username / NIP / Email sekolah Anda (mis. admin_NPSN) untuk memuat profil &amp; lisensi dari server.
+                      Masuk dengan akun sekolah (mis. admin_NPSN) dari perangkat mana pun.
                     </p>
                   </>
                 ) : (
                   <>
-                    <p className="text-xs font-medium text-[#0d47a1] dark:text-blue-400 truncate">
+                    <p className="text-[11px] font-medium text-[#0b5ed7] dark:text-blue-400 truncate">
                       {state.school.dinasPendidikan} · {state.school.kotaKabupaten}
                     </p>
-                    <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
+                    <h1 className="text-base font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
                       {state.school.namaSekolah}
                     </h1>
                     <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      Jenjang {state.school.jenjang} · NPSN {state.school.npsn} · TA{' '}
-                      {state.school.tahunAjaran} ({state.school.semester})
+                      Jenjang {state.school.jenjang} · NPSN {state.school.npsn}
                     </p>
                   </>
                 )}
               </div>
             </div>
 
-            <div className="mt-5 space-y-2">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Satu Akun GTK untuk Multi-Penugasan
-              </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Pilih tab peran di bagian atas formulir masuk (<strong>Admin</strong>,{' '}
-                <strong>Guru Mapel</strong>, atau <strong>Wali Kelas</strong>), lalu masukkan
-                Username/NIP dan Password/PIN Anda. Guru yang diberi tugas ganda oleh Admin
-                (misalnya Guru Mapel sekaligus Wali Kelas) dapat masuk memakai akun yang sama
-                melalui kedua tab tersebut.
-              </p>
-            </div>
-
-            {hideDemoElements ? (
-              <div className="mt-5 p-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 space-y-1.5">
-                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
-                  <Lock className="w-4 h-4 shrink-0" />
-                  <span className="text-xs font-semibold">
-                    {license.isActive
-                      ? 'Portal Resmi Satuan Pendidikan Aktif'
-                      : 'Mode Keamanan Sekolah Aktif'}
+            {/* Institutional Specification Table (Classic Kemendikdasmen Look) */}
+            <div className="p-5 space-y-4 flex-1 flex flex-col">
+              <div className="border border-slate-200 dark:border-slate-700 rounded overflow-hidden text-xs">
+                <div className="grid grid-cols-12 border-b border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40">
+                  <span className="col-span-5 px-3 py-2 text-slate-500 dark:text-slate-400 font-medium">
+                    Versi Aplikasi
+                  </span>
+                  <span className="col-span-7 px-3 py-2 font-mono font-semibold text-slate-800 dark:text-slate-200">
+                    e-Rapor KM 2025.1
                   </span>
                 </div>
+                <div className="grid grid-cols-12 border-b border-slate-200 dark:border-slate-700">
+                  <span className="col-span-5 px-3 py-2 text-slate-500 dark:text-slate-400 font-medium">
+                    Tahun Pelajaran
+                  </span>
+                  <span className="col-span-7 px-3 py-2 font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                    {state.school.tahunAjaran} · {state.school.semester}
+                  </span>
+                </div>
+                <div className="grid grid-cols-12">
+                  <span className="col-span-5 px-3 py-2 text-slate-500 dark:text-slate-400 font-medium">
+                    Jenjang Layanan
+                  </span>
+                  <span className="col-span-7 px-3 py-2 font-medium text-slate-800 dark:text-slate-200">
+                    PAUD · SD · SMP · SMA · SMK
+                  </span>
+                </div>
+              </div>
+
+              {/* Role Guidance */}
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <Info className="w-3.5 h-3.5 text-[#0b5ed7] dark:text-blue-400 shrink-0" />
+                  <h2>Satu Akun GTK untuk Multi-Penugasan</h2>
+                </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Gunakan Username/NIP dan Password/PIN resmi yang didaftarkan oleh Admin / Operator Sekolah untuk masuk sesuai peran Anda.
+                  Pilih tab peran <strong>Admin</strong>, <strong>Guru Mapel</strong>, atau{' '}
+                  <strong>Wali Kelas</strong> pada panel masuk, lalu masukkan Username/NIP dan
+                  Password/PIN Anda. GTK dengan tugas ganda dapat masuk memakai akun yang sama.
                 </p>
               </div>
-            ) : isDemoPlaceholderSchool ? (
-              <div className="mt-5 space-y-3">
-                <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 space-y-1.5">
-                  <div className="flex items-center gap-2 text-[#0d47a1] dark:text-blue-400">
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
+
+              {/* Security / Cloud-First / Account Picker Section */}
+              {hideDemoElements ? (
+                <div className="mt-auto p-3.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 space-y-1">
+                  <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                    <Lock className="w-4 h-4 shrink-0" />
                     <span className="text-xs font-semibold">
-                      Autentikasi Server Permanen (Lintas Perangkat)
+                      {license.isActive
+                        ? 'Portal Resmi Satuan Pendidikan Aktif'
+                        : 'Mode Keamanan Sekolah Aktif'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Masukkan Username (mis. <span className="font-mono font-semibold">admin_NPSN</span>), NIP, atau Email serta Password/PIN sekolah Anda untuk langsung memuat profil sekolah, daftar GTK, dan status lisensi dari database server.
+                    Gunakan Username/NIP dan Password/PIN resmi yang didaftarkan oleh Admin / Operator Sekolah untuk masuk sesuai peran Anda.
                   </p>
                 </div>
+              ) : isDemoPlaceholderSchool ? (
+                <div className="mt-auto space-y-3">
+                  <div className="p-3.5 rounded border border-blue-200/80 dark:border-blue-900 bg-[#e7f1ff]/60 dark:bg-blue-950/30 space-y-1">
+                    <div className="flex items-center gap-2 text-[#084298] dark:text-blue-300">
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span className="text-xs font-semibold">
+                        Autentikasi Server Permanen (Lintas Perangkat)
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                      Masukkan Username (mis. <span className="font-mono font-semibold">admin_NPSN</span>), NIP, atau Email serta Password/PIN sekolah Anda untuk memuat profil &amp; lisensi langsung dari server.
+                    </p>
+                  </div>
 
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowDemoAccounts((v) => !v)}
-                    className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-[#0d47a1] dark:hover:text-blue-400 underline cursor-pointer"
-                  >
-                    {showDemoAccounts
-                      ? 'Sembunyikan Akun Uji Coba Demo'
-                      : 'Ingin mencoba simulasi terlebih dahulu? Tampilkan Akun Uji Coba Demo'}
-                  </button>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowDemoAccounts((v) => !v)}
+                      className="text-xs font-medium text-[#0b5ed7] dark:text-blue-400 hover:underline cursor-pointer"
+                    >
+                      {showDemoAccounts
+                        ? 'Sembunyikan Akun Uji Coba Demo'
+                        : 'Ingin mencoba simulasi terlebih dahulu? Tampilkan Akun Uji Coba Demo'}
+                    </button>
+                  </div>
+
+                  {showDemoAccounts && (
+                    <div className="border border-slate-200 dark:border-slate-700 rounded divide-y divide-slate-200 dark:divide-slate-700 max-h-48 overflow-y-auto">
+                      {accountsForActiveTab.map((u) => {
+                        const roles = getUserAuthorizedRoles(u, state);
+                        const isPicked =
+                          identifier.trim().toLowerCase() === u.username.toLowerCase();
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            onClick={() => {
+                              setViewMode('login');
+                              setIdentifier(u.username);
+                              setPasswordInput('');
+                              setLoginError('');
+                            }}
+                            className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              isPicked
+                                ? 'bg-[#e7f1ff] dark:bg-blue-950/60'
+                                : 'bg-white dark:bg-[#1e293b] hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {u.nama}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {roles.map((r) => ROLE_TAB_LABELS[r]).join(' + ')} · {u.jabatan}
+                              </p>
+                            </div>
+                            <span className="text-xs font-mono font-semibold text-[#0b5ed7] dark:text-blue-400 shrink-0">
+                              {u.username}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-
-                {showDemoAccounts && (
-                  <div className="border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-200 dark:divide-slate-700 max-h-52 overflow-y-auto">
+              ) : (
+                <div className="mt-auto">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      Akun {ROLE_TAB_LABELS[selectedRoleTab]} ({accountsForActiveTab.length})
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Klik untuk isi Username
+                    </span>
+                  </div>
+                  <div className="border border-slate-200 dark:border-slate-700 rounded divide-y divide-slate-200 dark:divide-slate-700 max-h-48 overflow-y-auto">
                     {accountsForActiveTab.map((u) => {
                       const roles = getUserAuthorizedRoles(u, state);
                       const isPicked =
@@ -437,9 +515,9 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                             setPasswordInput('');
                             setLoginError('');
                           }}
-                          className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                          className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                             isPicked
-                              ? 'bg-[#e8f0fe]/70 dark:bg-blue-950/50'
+                              ? 'bg-[#e7f1ff] dark:bg-blue-950/60'
                               : 'bg-white dark:bg-[#1e293b] hover:bg-slate-50 dark:hover:bg-slate-800/60'
                           }`}
                         >
@@ -451,76 +529,64 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                               {roles.map((r) => ROLE_TAB_LABELS[r]).join(' + ')} · {u.jabatan}
                             </p>
                           </div>
-                          <span className="text-xs font-mono font-semibold text-[#0d47a1] dark:text-blue-400 shrink-0">
+                          <span className="text-xs font-mono font-semibold text-[#0b5ed7] dark:text-blue-400 shrink-0">
                             {u.username}
                           </span>
                         </button>
                       );
                     })}
+                    {accountsForActiveTab.length === 0 && (
+                      <p className="px-4 py-5 text-xs text-slate-500 dark:text-slate-400 text-center">
+                        Belum ada akun yang ditugaskan sebagai {ROLE_TAB_LABELS[selectedRoleTab]}.
+                      </p>
+                    )}
                   </div>
-                )}
-              </div>
-            ) : (
-              <div className="mt-6">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    Akun dengan Penugasan {ROLE_TAB_LABELS[selectedRoleTab]} ({accountsForActiveTab.length})
-                  </span>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Klik untuk mengisi Username
-                  </span>
                 </div>
-                <div className="border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-200 dark:divide-slate-700 max-h-56 overflow-y-auto">
-                  {accountsForActiveTab.map((u) => {
-                    const roles = getUserAuthorizedRoles(u, state);
-                    const isPicked =
-                      identifier.trim().toLowerCase() === u.username.toLowerCase();
-                    return (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => {
-                          setViewMode('login');
-                          setIdentifier(u.username);
-                          setPasswordInput('');
-                          setLoginError('');
-                        }}
-                        className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                          isPicked
-                            ? 'bg-[#e8f0fe]/70 dark:bg-blue-950/50'
-                            : 'bg-white dark:bg-[#1e293b] hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {u.nama}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {roles.map((r) => ROLE_TAB_LABELS[r]).join(' + ')} · {u.jabatan}
-                          </p>
-                        </div>
-                        <span className="text-xs font-mono font-semibold text-[#0d47a1] dark:text-blue-400 shrink-0">
-                          {u.username}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {accountsForActiveTab.length === 0 && (
-                    <p className="px-4 py-5 text-xs text-slate-500 dark:text-slate-400 text-center">
-                      Belum ada akun yang ditugaskan sebagai {ROLE_TAB_LABELS[selectedRoleTab]}.
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </section>
 
-        {/* Right Primary Login Card (with 3 Role Tabs at Top) / Register School Card */}
-        <section className="lg:col-span-6 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+        {/* Right: Primary Kemendikdasmen Login / Register Card */}
+        <section className="lg:col-span-7 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-md overflow-hidden flex flex-col">
+          {/* Official Kemendikdasmen Blue Card Header */}
+          <div className="bg-[#084298] dark:bg-slate-900 text-white px-6 py-4 flex items-center justify-between gap-3 border-b border-[#06357a] dark:border-slate-800">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <GraduationCap className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold tracking-tight text-white truncate">
+                  {viewMode === 'login'
+                    ? 'Login Aplikasi e-Rapor Kemendikdasmen'
+                    : 'Pendaftaran Satuan Pendidikan Baru'}
+                </h2>
+                <p className="text-[11px] text-blue-100/90 dark:text-slate-400 truncate">
+                  {viewMode === 'login'
+                    ? 'Silakan pilih peran dan masukkan kredensial akun Anda'
+                    : 'Data kelas, fase, dan mata pelajaran otomatis disesuaikan dengan jenjang'}
+                </p>
+              </div>
+            </div>
+
+            {viewMode === 'register' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('login');
+                  setRegError('');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Kembali Login
+              </button>
+            )}
+          </div>
+
           {viewMode === 'login' ? (
-            <>
-              {/* 3 Role Tabs at Top of Login Card */}
+            <div className="flex-1 flex flex-col">
+              {/* 3 Role Tabs (Admin / Guru Mapel / Wali Kelas) */}
               <div
                 role="tablist"
                 aria-label="Pilih Peran Masuk"
@@ -536,9 +602,9 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                       role="tab"
                       aria-selected={active}
                       onClick={() => handleSelectRoleTab(tab.role)}
-                      className={`flex items-center justify-center gap-1.5 py-3.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`flex items-center justify-center gap-1.5 py-3 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                         active
-                          ? 'bg-white dark:bg-[#1e293b] text-[#0d47a1] dark:text-blue-400 border-[#0d47a1] dark:border-blue-400'
+                          ? 'bg-white dark:bg-[#1e293b] text-[#0b5ed7] dark:text-blue-400 border-[#0b5ed7] dark:border-blue-400'
                           : 'text-slate-600 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
@@ -549,13 +615,13 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                 })}
               </div>
 
-              {/* Single Login Form */}
-              <form onSubmit={handleLoginSubmit} className="p-7 space-y-5">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    Masuk Ruang Kerja {activeTabMeta.label}
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+              {/* Login Form */}
+              <form onSubmit={handleLoginSubmit} className="p-6 space-y-5 flex-1 flex flex-col">
+                <div className="pb-3 border-b border-slate-100 dark:border-slate-800">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Ruang Kerja {activeTabMeta.label}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
                     {activeTabMeta.helper}
                   </p>
                 </div>
@@ -563,7 +629,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                 <div>
                   <label
                     htmlFor="login-identifier"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
                   >
                     Username / NIP / Email
                   </label>
@@ -579,7 +645,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                       setLoginError('');
                     }}
                     placeholder="Contoh: admin_59956259 / NIP / Email..."
-                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0d47a1]/25 focus:border-[#0d47a1]"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:ring-2 focus:ring-[#0b5ed7]/25 focus:border-[#0b5ed7]"
                   />
                   {!hideDemoElements && !isDemoPlaceholderSchool && (
                     <datalist id="registered-usernames">
@@ -619,7 +685,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                   <div className="flex items-center justify-between mb-1.5">
                     <label
                       htmlFor="login-password"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                     >
                       Password / PIN
                     </label>
@@ -639,7 +705,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                         setLoginError('');
                       }}
                       placeholder="Masukkan Password / PIN akun..."
-                      className="w-full px-3.5 py-2.5 pr-10 text-sm font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0d47a1]/25 focus:border-[#0d47a1]"
+                      className="w-full px-3.5 py-2.5 pr-10 text-sm font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:ring-2 focus:ring-[#0b5ed7]/25 focus:border-[#0b5ed7]"
                     />
                     <button
                       type="button"
@@ -653,7 +719,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                 </div>
 
                 {loginError && (
-                  <div className="p-3 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                  <div className="p-3 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
                     <span>{loginError}</span>
                   </div>
@@ -662,7 +728,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#0d47a1] hover:bg-[#09367c] disabled:opacity-60 text-white text-sm font-semibold rounded-md transition-colors cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#0b5ed7] hover:bg-[#084298] disabled:opacity-60 text-white text-sm font-semibold rounded transition-colors cursor-pointer"
                 >
                   <LogIn className="w-4 h-4" />
                   {submitting
@@ -670,9 +736,9 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                     : `Masuk sebagai ${activeTabMeta.label}`}
                 </button>
 
-                <div className="pt-4 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-xs">
+                <div className="mt-auto pt-4 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-xs">
                   <span className="text-slate-500 dark:text-slate-400">
-                    Sekolah belum terdaftar?
+                    Sekolah belum terdaftar di server?
                   </span>
                   <button
                     type="button"
@@ -680,47 +746,25 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                       setViewMode('register');
                       setRegError('');
                     }}
-                    className="inline-flex items-center gap-1.5 font-semibold text-[#0d47a1] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#0b5ed7] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
                   >
                     <Building2 className="w-3.5 h-3.5" />
                     Daftar Sekolah Baru
                   </button>
                 </div>
               </form>
-            </>
+            </div>
           ) : (
-            <form onSubmit={handleRegisterSubmit} className="p-7 space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-200 dark:border-slate-700">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    Daftar Sekolah Baru
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Data kelas, fase, dan mata pelajaran otomatis disesuaikan dengan jenjang sekolah Anda.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewMode('login');
-                    setRegError('');
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Kembali Login
-                </button>
-              </div>
-
+            <form onSubmit={handleRegisterSubmit} className="p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Jenjang Sekolah
                   </label>
                   <select
                     value={regJenjang}
                     onChange={(e) => setRegJenjang(e.target.value as Jenjang)}
-                    className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:border-[#0d47a1]"
+                    className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:border-[#0b5ed7]"
                   >
                     <option value="PAUD">PAUD / TK (Fase Fondasi)</option>
                     <option value="SD">SD / MI (Kelas 1–6)</option>
@@ -730,7 +774,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     NPSN Sekolah
                   </label>
                   <input
@@ -739,13 +783,13 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                     value={regNpsn}
                     onChange={(e) => setRegNpsn(e.target.value)}
                     placeholder="8 digit NPSN"
-                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:border-[#0d47a1]"
+                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:border-[#0b5ed7]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Nama Satuan Pendidikan
                 </label>
                 <input
@@ -754,13 +798,13 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                   value={regSchoolName}
                   onChange={(e) => setRegSchoolName(e.target.value)}
                   placeholder="Contoh: SMA PELITA BANGSA"
-                  className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:border-[#0d47a1]"
+                  className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:border-[#0b5ed7]"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Nama Admin / Operator
                   </label>
                   <input
@@ -769,11 +813,11 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                     value={regAdminName}
                     onChange={(e) => setRegAdminName(e.target.value)}
                     placeholder="Nama lengkap & gelar"
-                    className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:border-[#0d47a1]"
+                    className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:border-[#0b5ed7]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Kota / Kabupaten
                   </label>
                   <input
@@ -781,14 +825,14 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                     value={regKota}
                     onChange={(e) => setRegKota(e.target.value)}
                     placeholder="Contoh: Kota Bandung"
-                    className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:border-[#0d47a1]"
+                    className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:border-[#0b5ed7]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Username Admin (Opsional)
                   </label>
                   <input
@@ -796,11 +840,11 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                     value={regAdminUsername}
                     onChange={(e) => setRegAdminUsername(e.target.value)}
                     placeholder="Otomatis: admin_NPSN"
-                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:border-[#0d47a1]"
+                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:border-[#0b5ed7]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Password / PIN Admin (Opsional)
                   </label>
                   <input
@@ -808,13 +852,13 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                     value={regAdminPersonalPin}
                     onChange={(e) => setRegAdminPersonalPin(e.target.value)}
                     placeholder="Min. 4 karakter"
-                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:border-[#0d47a1]"
+                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:border-[#0b5ed7]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   NIP / NUPTK Operator (Opsional)
                 </label>
                 <input
@@ -822,13 +866,13 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                   value={regAdminNip}
                   onChange={(e) => setRegAdminNip(e.target.value)}
                   placeholder="-"
-                  className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:border-[#0d47a1]"
+                  className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:border-[#0b5ed7]"
                 />
               </div>
 
               {isSchoolLocked && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     PIN Admin Sekolah Aktif (Verifikasi Keamanan)
                   </label>
                   <input
@@ -840,7 +884,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                       setRegError('');
                     }}
                     placeholder="Masukkan PIN Admin saat ini..."
-                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-md focus:outline-none focus:border-[#0d47a1]"
+                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:border-[#0b5ed7]"
                   />
                 </div>
               )}
@@ -854,7 +898,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 px-4 bg-[#0d47a1] hover:bg-[#09367c] disabled:opacity-60 text-white text-sm font-semibold rounded-md transition-colors cursor-pointer"
+                className="w-full py-2.5 px-4 bg-[#0b5ed7] hover:bg-[#084298] disabled:opacity-60 text-white text-sm font-semibold rounded transition-colors cursor-pointer"
               >
                 {submitting
                   ? 'Menyiapkan Ruang Kerja Sekolah...'
@@ -866,7 +910,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
       </main>
 
       {/* Permanent Anti-Claim Developer Copyright Footer */}
-      <footer className="bg-white dark:bg-[#1e293b] border-t border-slate-200 dark:border-slate-700 px-6 lg:px-10 py-4 text-xs text-slate-500 dark:text-slate-400">
+      <footer className="bg-white dark:bg-[#1e293b] border-t border-slate-200 dark:border-slate-700 px-6 lg:px-10 py-3.5 text-xs text-slate-500 dark:text-slate-400">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <p className="font-medium text-slate-600 dark:text-slate-300">
             {LICENSE_BRANDING.COPYRIGHT_TEXT}
@@ -877,7 +921,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                 <button
                   type="button"
                   onClick={() => license.openActivationModal()}
-                  className="text-[#0d47a1] dark:text-blue-400 hover:underline font-medium cursor-pointer"
+                  className="text-[#0b5ed7] dark:text-blue-400 hover:underline font-medium cursor-pointer"
                 >
                   Aktivasi Lisensi ({LICENSE_BRANDING.PACKAGE_PRICE_FORMATTED}/Thn)
                 </button>
@@ -887,7 +931,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
             <button
               type="button"
               onClick={() => license.openSuperAdminModal()}
-              className="text-slate-600 dark:text-slate-300 hover:text-[#0d47a1] dark:hover:text-blue-400 hover:underline font-medium cursor-pointer"
+              className="text-slate-600 dark:text-slate-300 hover:text-[#0b5ed7] dark:hover:text-blue-400 hover:underline font-medium cursor-pointer"
             >
               Panel Super Admin
             </button>

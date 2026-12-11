@@ -431,10 +431,27 @@ export function useLicenseManager(
         message: `Akun Google ${user.email || ''} tidak terdaftar sebagai Super Admin. Gunakan akun Super Admin resmi.`,
       };
     } catch (error) {
-      const msg =
-        error instanceof Error && error.message.includes('popup-closed-by-user')
-          ? 'Jendela login Google ditutup sebelum selesai.'
-          : 'Gagal masuk dengan Google. Pastikan pop-up browser diizinkan.';
+      const errCode =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code || '')
+          : '';
+      const errText = error instanceof Error ? error.message : String(error || '');
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+
+      let msg = 'Gagal masuk dengan Google. Pastikan pop-up browser diizinkan.';
+      if (errCode === 'auth/unauthorized-domain' || errText.includes('unauthorized-domain')) {
+        msg = `Domain "${currentHost}" belum didaftarkan di Firebase Authentication. Tambahkan "${currentHost}" pada Firebase Console (project: winter-axon-z7cdj) → Authentication → Settings → Authorized domains.`;
+      } else if (errCode === 'auth/popup-closed-by-user' || errText.includes('popup-closed-by-user')) {
+        msg = 'Jendela login Google ditutup sebelum selesai.';
+      } else if (errCode === 'auth/popup-blocked' || errText.includes('popup-blocked')) {
+        msg = 'Pop-up login Google diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba lagi.';
+      } else if (errCode === 'auth/network-request-failed' || errText.includes('network-request-failed')) {
+        msg = 'Koneksi internet ke server autentikasi Google terganggu. Periksa jaringan Anda lalu coba lagi.';
+      } else if (errCode === 'auth/operation-not-allowed' || errText.includes('operation-not-allowed')) {
+        msg = 'Metode login Google belum diaktifkan pada proyek Firebase.';
+      } else if (errCode) {
+        msg = `Gagal masuk dengan Google (${errCode}). Pastikan pop-up diizinkan dan domain sudah terdaftar di Firebase.`;
+      }
       return { ok: false, message: msg };
     }
   }, [pushToast]);

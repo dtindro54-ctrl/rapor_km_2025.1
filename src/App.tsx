@@ -34,6 +34,10 @@ import {
   KeyRound,
   UserCog,
   Loader2,
+  ChevronDown,
+  ChevronRight,
+  FolderOpen,
+  Home,
 } from 'lucide-react';
 import {
   getUserAuthorizedRoles,
@@ -80,55 +84,74 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   section: string;
+  direct?: boolean;
 }
 
+// Susunan menu resmi bergaya e-Rapor Kemendikdasmen (Dashboard -> Data Master/Referensi -> Kurikulum -> Penilaian -> Presensi -> Cetak Rapor -> Pengaturan)
 const ROLE_MENUS: Record<UserRole, NavItem[]> = {
   ADMIN: [
-    { id: 'dashboard', label: 'Ringkasan & Kurikulum', icon: LayoutDashboard, section: 'Utama' },
-    { id: 'identitas', label: 'Identitas & Logo Kop', icon: Building2, section: 'Administrasi' },
-    { id: 'manajemen-gtk', label: 'Manajemen Akun GTK & Penugasan', icon: UserCog, section: 'Administrasi' },
-    { id: 'impor-dapodik', label: 'Impor Dapodik (CSV/Excel)', icon: FileUp, section: 'Administrasi' },
-    { id: 'data-siswa', label: 'Data Siswa & Rombel', icon: UserCheck, section: 'Administrasi' },
-    { id: 'master-cp', label: 'Master CP, TP & ATP', icon: BookMarked, section: 'Administrasi' },
-    { id: 'plotting', label: 'Plotting Multi-Mapel', icon: Users, section: 'Administrasi' },
-    { id: 'kontrol-final', label: 'Kontrol Final & Kunci', icon: Lock, section: 'Administrasi' },
-    { id: 'keamanan', label: 'Keamanan & Mode Sekolah', icon: ShieldCheck, section: 'Administrasi' },
-    { id: 'sinkronisasi', label: 'Sinkronisasi & Offline', icon: RefreshCw, section: 'Administrasi' },
-    { id: 'kartu-qr', label: 'Cetak Kartu QR Siswa', icon: QrCode, section: 'Absensi & QR' },
-    { id: 'scan-qr', label: 'Scan QR Absensi Kelas', icon: ScanLine, section: 'Absensi & QR' },
-    { id: 'monitoring-qr', label: 'Monitoring QR & Rekap', icon: Activity, section: 'Absensi & QR' },
-    { id: 'absensi-harian', label: 'Absensi Harian Siswa', icon: CalendarDays, section: 'Absensi & QR' },
-    { id: 'cetak-rapor', label: 'Cetak Rapor Resmi', icon: Printer, section: 'Laporan & Khusus' },
-    { id: 'cetak-skl', label: 'Surat Keterangan Lulus (SKL)', icon: FileCheck2, section: 'Laporan & Khusus' },
-    { id: 'leger', label: 'Leger Nilai Kelas', icon: FileSpreadsheet, section: 'Laporan & Khusus' },
-    { id: 'pkl-smk', label: 'PKL SMK (DU/DI)', icon: Briefcase, section: 'Laporan & Khusus' },
-    { id: 'paud-narasi', label: 'Rapor Narasi PAUD', icon: Baby, section: 'Laporan & Khusus' },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'Utama', direct: true },
+    { id: 'identitas', label: 'Identitas & Logo Kop', icon: Building2, section: 'Referensi & Data Master' },
+    { id: 'manajemen-gtk', label: 'Data GTK & Penugasan', icon: UserCog, section: 'Referensi & Data Master' },
+    { id: 'data-siswa', label: 'Data Siswa & Rombel', icon: UserCheck, section: 'Referensi & Data Master' },
+    { id: 'plotting', label: 'Plotting Guru Multi-Mapel', icon: Users, section: 'Referensi & Data Master' },
+    { id: 'impor-dapodik', label: 'Impor Dapodik (CSV/Excel)', icon: FileUp, section: 'Integrasi & Sinkronisasi' },
+    { id: 'sinkronisasi', label: 'Sinkronisasi & Offline', icon: RefreshCw, section: 'Integrasi & Sinkronisasi' },
+    { id: 'master-cp', label: 'Master CP, TP & ATP', icon: BookMarked, section: 'Kurikulum & Penilaian' },
+    { id: 'kontrol-final', label: 'Kontrol Final & Kunci Nilai', icon: Lock, section: 'Kurikulum & Penilaian' },
+    { id: 'pkl-smk', label: 'PKL SMK (DU/DI)', icon: Briefcase, section: 'Kurikulum & Penilaian' },
+    { id: 'absensi-harian', label: 'Absensi Harian Siswa', icon: CalendarDays, section: 'Presensi & Kartu QR' },
+    { id: 'kartu-qr', label: 'Cetak Kartu QR Siswa', icon: QrCode, section: 'Presensi & Kartu QR' },
+    { id: 'scan-qr', label: 'Scan QR Absensi Kelas', icon: ScanLine, section: 'Presensi & Kartu QR' },
+    { id: 'monitoring-qr', label: 'Monitoring QR & Rekap', icon: Activity, section: 'Presensi & Kartu QR' },
+    { id: 'leger', label: 'Leger Nilai Kelas', icon: FileSpreadsheet, section: 'Cetak Laporan & Rapor' },
+    { id: 'cetak-rapor', label: 'Cetak Rapor Resmi', icon: Printer, section: 'Cetak Laporan & Rapor' },
+    { id: 'cetak-skl', label: 'Surat Keterangan Lulus (SKL)', icon: FileCheck2, section: 'Cetak Laporan & Rapor' },
+    { id: 'paud-narasi', label: 'Rapor Narasi PAUD', icon: Baby, section: 'Cetak Laporan & Rapor' },
+    { id: 'keamanan', label: 'Keamanan & Mode Sekolah', icon: ShieldCheck, section: 'Pengaturan Sistem' },
   ],
   GURU: [
-    { id: 'guru-nilai', label: 'Input Nilai Sumatif TP', icon: BookOpenCheck, section: 'Penilaian Mapel' },
-    { id: 'scan-qr', label: 'Scan QR Absensi Kelas', icon: ScanLine, section: 'Penilaian Mapel' },
-    { id: 'pkl-smk', label: 'Pembimbing PKL SMK', icon: Briefcase, section: 'Penilaian Mapel' },
-    { id: 'sinkronisasi', label: 'Sinkronisasi & Offline', icon: RefreshCw, section: 'Referensi' },
-    { id: 'monitoring-qr', label: 'Monitoring QR & Rekap', icon: Activity, section: 'Referensi' },
-    { id: 'leger', label: 'Leger Nilai Kelas', icon: FileSpreadsheet, section: 'Referensi' },
-    { id: 'paud-narasi', label: 'Rapor Narasi PAUD', icon: Baby, section: 'Modul Khusus' },
+    { id: 'guru-nilai', label: 'Input Nilai Sumatif TP', icon: BookOpenCheck, section: 'Utama', direct: true },
+    { id: 'pkl-smk', label: 'Pembimbing PKL SMK', icon: Briefcase, section: 'Penilaian & Pengajaran' },
+    { id: 'scan-qr', label: 'Scan QR Absensi Kelas', icon: ScanLine, section: 'Presensi & QR Kelas' },
+    { id: 'monitoring-qr', label: 'Monitoring QR & Rekap', icon: Activity, section: 'Presensi & QR Kelas' },
+    { id: 'leger', label: 'Leger Nilai Kelas', icon: FileSpreadsheet, section: 'Laporan & Sinkronisasi' },
+    { id: 'paud-narasi', label: 'Rapor Narasi PAUD', icon: Baby, section: 'Laporan & Sinkronisasi' },
+    { id: 'sinkronisasi', label: 'Sinkronisasi & Offline', icon: RefreshCw, section: 'Laporan & Sinkronisasi' },
   ],
   WALI_KELAS: [
-    { id: 'wali-monitoring', label: 'Monitoring Kelengkapan', icon: ClipboardCheck, section: 'Wali Kelas' },
-    { id: 'wali-ekskul-p5', label: 'Ekskul Pramuka & P5', icon: Award, section: 'Wali Kelas' },
-    { id: 'wali-absensi', label: 'Absensi & Kenaikan', icon: CalendarCheck2, section: 'Wali Kelas' },
-    { id: 'pkl-smk', label: 'PKL SMK (DU/DI)', icon: Briefcase, section: 'Wali Kelas' },
-    { id: 'sinkronisasi', label: 'Sinkronisasi & Offline', icon: RefreshCw, section: 'Wali Kelas' },
-    { id: 'scan-qr', label: 'Scan QR Absensi Kelas', icon: ScanLine, section: 'Absensi & QR' },
-    { id: 'kartu-qr', label: 'Cetak Kartu QR Siswa', icon: QrCode, section: 'Absensi & QR' },
-    { id: 'monitoring-qr', label: 'Monitoring QR & Rekap', icon: Activity, section: 'Absensi & QR' },
-    { id: 'absensi-harian', label: 'Absensi Harian Siswa', icon: CalendarDays, section: 'Absensi & QR' },
-    { id: 'guru-nilai', label: 'Input Nilai Mapel Saya', icon: BookOpenCheck, section: 'Pengajaran' },
-    { id: 'cetak-rapor', label: 'Cetak Rapor Resmi', icon: Printer, section: 'Laporan & Khusus' },
-    { id: 'cetak-skl', label: 'Surat Keterangan Lulus (SKL)', icon: FileCheck2, section: 'Laporan & Khusus' },
-    { id: 'leger', label: 'Leger Nilai Kelas', icon: FileSpreadsheet, section: 'Laporan & Khusus' },
-    { id: 'paud-narasi', label: 'Rapor Narasi PAUD', icon: Baby, section: 'Laporan & Khusus' },
+    { id: 'wali-monitoring', label: 'Monitoring Kelengkapan', icon: ClipboardCheck, section: 'Utama', direct: true },
+    { id: 'wali-ekskul-p5', label: 'Ekskul Pramuka & P5', icon: Award, section: 'Input Data Wali Kelas' },
+    { id: 'wali-absensi', label: 'Absensi & Kenaikan Kelas', icon: CalendarCheck2, section: 'Input Data Wali Kelas' },
+    { id: 'pkl-smk', label: 'PKL SMK (DU/DI)', icon: Briefcase, section: 'Input Data Wali Kelas' },
+    { id: 'absensi-harian', label: 'Absensi Harian Siswa', icon: CalendarDays, section: 'Presensi & Kartu QR' },
+    { id: 'kartu-qr', label: 'Cetak Kartu QR Siswa', icon: QrCode, section: 'Presensi & Kartu QR' },
+    { id: 'scan-qr', label: 'Scan QR Absensi Kelas', icon: ScanLine, section: 'Presensi & Kartu QR' },
+    { id: 'monitoring-qr', label: 'Monitoring QR & Rekap', icon: Activity, section: 'Presensi & Kartu QR' },
+    { id: 'leger', label: 'Leger Nilai Kelas', icon: FileSpreadsheet, section: 'Cetak Rapor & Leger' },
+    { id: 'cetak-rapor', label: 'Cetak Rapor Resmi', icon: Printer, section: 'Cetak Rapor & Leger' },
+    { id: 'cetak-skl', label: 'Surat Keterangan Lulus (SKL)', icon: FileCheck2, section: 'Cetak Rapor & Leger' },
+    { id: 'paud-narasi', label: 'Rapor Narasi PAUD', icon: Baby, section: 'Cetak Rapor & Leger' },
+    { id: 'guru-nilai', label: 'Input Nilai Mapel Saya', icon: BookOpenCheck, section: 'Pengajaran & Sinkronisasi' },
+    { id: 'sinkronisasi', label: 'Sinkronisasi & Offline', icon: RefreshCw, section: 'Pengajaran & Sinkronisasi' },
   ],
+};
+
+const SECTION_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  'Referensi & Data Master': Building2,
+  'Integrasi & Sinkronisasi': RefreshCw,
+  'Kurikulum & Penilaian': BookMarked,
+  'Presensi & Kartu QR': QrCode,
+  'Presensi & QR Kelas': QrCode,
+  'Cetak Laporan & Rapor': Printer,
+  'Cetak Rapor & Leger': Printer,
+  'Pengaturan Sistem': ShieldCheck,
+  'Penugasan Saya': BookOpenCheck,
+  'Input Data Wali Kelas': ClipboardCheck,
+  'Pengajaran & Sinkronisasi': BookOpenCheck,
+  'Penilaian & Pengajaran': BookOpenCheck,
+  'Kokurikuler (P5)': Award,
+  'Laporan & Sinkronisasi': FileSpreadsheet,
 };
 
 export default function App() {
@@ -163,6 +186,16 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [targetPrintClassId, setTargetPrintClassId] = useState<string | undefined>(undefined);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    'Referensi & Data Master': true,
+    'Kurikulum & Penilaian': true,
+    'Cetak Laporan & Rapor': true,
+    'Input Data Wali Kelas': true,
+    'Cetak Rapor & Leger': true,
+    'Penilaian & Pengajaran': true,
+    'Laporan & Sinkronisasi': true,
+  });
 
   const authorizedRoles = useMemo(
     () => (currentUser ? getUserAuthorizedRoles(currentUser, state) : []),
@@ -193,7 +226,7 @@ export default function App() {
       state.ekskulPlottings.some((p) => p.teacherId === currentUser.id);
     const isKoordinatorP5 = Boolean(currentUser.isKoordinatorKokurikuler);
 
-    let rawItems: NavItem[] = [];
+    const rawItems: NavItem[] = [];
     const seen = new Set<string>();
     const pushUnique = (item: NavItem) => {
       if (seen.has(item.id)) return;
@@ -220,81 +253,81 @@ export default function App() {
         });
       }
     } else if (effectiveRole === 'WALI_KELAS') {
-      // Logged in via [Wali Kelas] tab -> Opens directly into Wali Kelas & Cetak Rapor workspace
       pushUnique({
         id: 'wali-monitoring',
         label: 'Monitoring Kelengkapan',
         icon: ClipboardCheck,
-        section: 'Wali Kelas',
+        section: 'Utama',
+        direct: true,
       });
       pushUnique({
         id: 'wali-ekskul-p5',
         label: 'Ekskul Pramuka & P5',
         icon: Award,
-        section: 'Wali Kelas',
+        section: 'Input Data Wali Kelas',
       });
       pushUnique({
         id: 'wali-absensi',
-        label: 'Absensi & Kenaikan',
+        label: 'Absensi & Kenaikan Kelas',
         icon: CalendarCheck2,
-        section: 'Wali Kelas',
+        section: 'Input Data Wali Kelas',
       });
       if (hasSmk) {
         pushUnique({
           id: 'pkl-smk',
           label: 'PKL SMK (DU/DI)',
           icon: Briefcase,
-          section: 'Wali Kelas',
+          section: 'Input Data Wali Kelas',
         });
       }
       pushUnique({
         id: 'absensi-harian',
         label: 'Absensi Harian Siswa',
         icon: CalendarDays,
-        section: 'Absensi & QR',
+        section: 'Presensi & Kartu QR',
       });
       pushUnique({
         id: 'kartu-qr',
         label: 'Cetak Kartu QR Siswa',
         icon: QrCode,
-        section: 'Absensi & QR',
+        section: 'Presensi & Kartu QR',
       });
       pushUnique({
         id: 'scan-qr',
         label: 'Scan QR Absensi Kelas',
         icon: ScanLine,
-        section: 'Absensi & QR',
+        section: 'Presensi & Kartu QR',
       });
       pushUnique({
         id: 'monitoring-qr',
         label: 'Monitoring QR & Rekap',
         icon: Activity,
-        section: 'Absensi & QR',
-      });
-      pushUnique({
-        id: 'cetak-rapor',
-        label: 'Cetak Rapor Resmi',
-        icon: Printer,
-        section: 'Laporan & Khusus',
-      });
-      pushUnique({
-        id: 'cetak-skl',
-        label: 'Surat Keterangan Lulus (SKL)',
-        icon: FileCheck2,
-        section: 'Laporan & Khusus',
+        section: 'Presensi & Kartu QR',
       });
       pushUnique({
         id: 'leger',
         label: 'Leger Nilai Kelas',
         icon: FileSpreadsheet,
-        section: 'Laporan & Khusus',
+        section: 'Cetak Rapor & Leger',
+      });
+      pushUnique({
+        id: 'cetak-rapor',
+        label: 'Cetak Rapor Resmi',
+        icon: Printer,
+        section: 'Cetak Rapor & Leger',
+      });
+      pushUnique({
+        id: 'cetak-skl',
+        label: 'Surat Keterangan Lulus (SKL)',
+        icon: FileCheck2,
+        section: 'Cetak Rapor & Leger',
       });
       if (hasPaud) {
         pushUnique({
           id: 'paud-narasi',
           label: 'Rapor Narasi PAUD',
           icon: Baby,
-          section: 'Laporan & Khusus',
+          section: 'Cetak Rapor & Leger',
         });
       }
       if (hasMapelAssignment) {
@@ -302,7 +335,7 @@ export default function App() {
           id: 'guru-nilai',
           label: 'Input Nilai Mapel Saya',
           icon: BookOpenCheck,
-          section: 'Pengajaran Saya',
+          section: 'Pengajaran & Sinkronisasi',
         });
       }
       if (hasEkskulAssignment) {
@@ -310,43 +343,37 @@ export default function App() {
           id: 'guru-ekskul',
           label: 'Input Nilai Pramuka / Ekskul',
           icon: Compass,
-          section: 'Pengajaran Saya',
+          section: 'Pengajaran & Sinkronisasi',
         });
       }
       pushUnique({
         id: 'sinkronisasi',
         label: 'Sinkronisasi & Offline',
         icon: RefreshCw,
-        section: 'Sinkronisasi',
+        section: 'Pengajaran & Sinkronisasi',
       });
     } else {
-      // Logged in via [Guru Mapel] tab -> Opens directly into Input Nilai Sumatif TP workspace
       pushUnique({
         id: 'guru-nilai',
         label: 'Input Nilai Sumatif TP',
         icon: BookOpenCheck,
-        section: 'Pengajaran Mapel',
+        section: 'Utama',
+        direct: true,
       });
       if (hasEkskulAssignment) {
         pushUnique({
           id: 'guru-ekskul',
           label: 'Input Nilai Pramuka / Ekskul',
           icon: Compass,
-          section: 'Pengajaran Mapel',
+          section: 'Penilaian & Pengajaran',
         });
       }
-      pushUnique({
-        id: 'scan-qr',
-        label: 'Scan QR Absensi Kelas',
-        icon: ScanLine,
-        section: 'Pengajaran Mapel',
-      });
       if (hasSmk) {
         pushUnique({
           id: 'pkl-smk',
           label: 'Pembimbing PKL SMK',
           icon: Briefcase,
-          section: 'Pengajaran Mapel',
+          section: 'Penilaian & Pengajaran',
         });
       }
       if (isKoordinatorP5) {
@@ -354,34 +381,40 @@ export default function App() {
           id: 'wali-ekskul-p5',
           label: 'Kokurikuler (P5) & Ekskul',
           icon: Award,
-          section: 'Kokurikuler (P5)',
+          section: 'Penilaian & Pengajaran',
         });
       }
+      pushUnique({
+        id: 'scan-qr',
+        label: 'Scan QR Absensi Kelas',
+        icon: ScanLine,
+        section: 'Presensi & QR Kelas',
+      });
+      pushUnique({
+        id: 'monitoring-qr',
+        label: 'Monitoring QR & Rekap',
+        icon: Activity,
+        section: 'Presensi & QR Kelas',
+      });
       pushUnique({
         id: 'leger',
         label: 'Leger Nilai Kelas',
         icon: FileSpreadsheet,
-        section: 'Referensi & Sinkron',
+        section: 'Laporan & Sinkronisasi',
       });
       if (hasPaud) {
         pushUnique({
           id: 'paud-narasi',
           label: 'Rapor Narasi PAUD',
           icon: Baby,
-          section: 'Referensi & Sinkron',
+          section: 'Laporan & Sinkronisasi',
         });
       }
-      pushUnique({
-        id: 'monitoring-qr',
-        label: 'Monitoring QR & Rekap',
-        icon: Activity,
-        section: 'Referensi & Sinkron',
-      });
       pushUnique({
         id: 'sinkronisasi',
         label: 'Sinkronisasi & Offline',
         icon: RefreshCw,
-        section: 'Referensi & Sinkron',
+        section: 'Laporan & Sinkronisasi',
       });
     }
 
@@ -422,6 +455,16 @@ export default function App() {
     }
   }, [currentUser, menuItems, activeTab]);
 
+  // Automatically expand the collapsible group containing the active tab
+  useEffect(() => {
+    const activeItem = menuItems.find((m) => m.id === activeTab);
+    if (activeItem && !activeItem.direct) {
+      setOpenSections((prev) =>
+        prev[activeItem.section] ? prev : { ...prev, [activeItem.section]: true }
+      );
+    }
+  }, [activeTab, menuItems]);
+
   // Automatic idle session timeout for shared school devices when School Lock is active
   useEffect(() => {
     if (!currentUser) return;
@@ -453,9 +496,9 @@ export default function App() {
 
   if (store.isHydratingCloud) {
     return (
-      <div className="min-h-screen bg-[#f6f8fb] dark:bg-[#0f172a] text-slate-900 dark:text-slate-100 flex flex-col items-center justify-center p-6">
-        <div className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-xl px-8 py-7 shadow-sm max-w-sm w-full text-center space-y-3">
-          <div className="w-11 h-11 rounded-xl bg-[#0d47a1] text-white flex items-center justify-center mx-auto">
+      <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#0f172a] text-slate-900 dark:text-slate-100 flex flex-col items-center justify-center p-6">
+        <div className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 border-t-4 border-t-[#0b5ed7] rounded-lg px-8 py-7 shadow-sm max-w-sm w-full text-center space-y-3">
+          <div className="w-11 h-11 rounded-lg bg-[#0b5ed7] text-white flex items-center justify-center mx-auto">
             <Loader2 className="w-5 h-5 animate-spin" />
           </div>
           <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -492,12 +535,19 @@ export default function App() {
     );
   }
 
-  const sections = Array.from(new Set(menuItems.map((m) => m.section)));
+  const directItems = menuItems.filter((m) => m.direct);
+  const groupedSections = Array.from(
+    new Set(menuItems.filter((m) => !m.direct).map((m) => m.section))
+  );
   const currentMenu = menuItems.find((m) => m.id === activeTab) ?? menuItems[0];
 
   const handleNavigate = (tabId: string) => {
     setActiveTab(tabId);
     setMobileMenuOpen(false);
+  };
+
+  const toggleSection = (secName: string) => {
+    setOpenSections((prev) => ({ ...prev, [secName]: !prev[secName] }));
   };
 
   const handleOpenPrintRapor = (classId: string) => {
@@ -518,93 +568,90 @@ export default function App() {
       ? 'Wali Kelas'
       : 'Guru Mapel';
 
+  const userInitials = (currentUser.nama || 'U')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
+
   return (
-    <div className="min-h-screen bg-[#f6f8fb] dark:bg-[#0f172a] text-slate-900 dark:text-slate-100 flex transition-colors">
+    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#0f172a] text-slate-900 dark:text-slate-100 flex transition-colors">
       {/* Mobile Backdrop */}
       {mobileMenuOpen && (
         <div
-          className="no-print fixed inset-0 bg-slate-900/50 dark:bg-black/60 z-30 lg:hidden"
+          className="no-print fixed inset-0 bg-slate-950/60 z-30 lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
-      {/* Sidebar Navigation */}
+      {/* Kemendikdasmen Official Dark Navy Sidebar */}
       <aside
-        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen w-[264px] shrink-0 bg-white dark:bg-[#1e293b] border-r border-slate-200 dark:border-slate-700 flex flex-col transition-transform duration-200 ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
+        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen shrink-0 bg-[#1e293b] text-slate-200 border-r border-slate-800 flex flex-col transition-all duration-200 ${
+          sidebarCollapsed ? 'lg:w-0 lg:overflow-hidden lg:border-r-0' : 'w-[264px]'
+        } ${mobileMenuOpen ? 'translate-x-0 w-[264px]' : '-translate-x-full lg:translate-x-0'}`}
       >
-        {/* Brand */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+        {/* Brand Header Bar matching Top Blue Navbar */}
+        <div className="h-14 px-4 bg-[#084298] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#0d47a1] text-white flex items-center justify-center shrink-0">
-              <GraduationCap className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-md bg-white text-[#084298] flex items-center justify-center shrink-0 shadow-xs">
+              <GraduationCap className="w-4.5 h-4.5" />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-tight truncate">
+              <p className="text-sm font-bold text-white leading-tight truncate">
                 e-Rapor KM 2025.1
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Kemendikdasmen</p>
+              <p className="text-[10px] text-blue-100/90 truncate">
+                Standar Kemendikdasmen
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            className="lg:hidden p-1 text-blue-100 hover:text-white cursor-pointer"
             aria-label="Tutup menu"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Menu Sections */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-          {sections.map((secName) => (
-            <div key={secName}>
-              <p className="px-3 mb-1.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
-                {secName}
+        {/* Classic e-Rapor Kemendikdasmen User & School Panel */}
+        <div className="px-4 py-3.5 border-b border-slate-700/70 bg-[#172130] space-y-2.5 shrink-0">
+          <div className="flex items-center gap-2.5">
+            {state.school.logoKanan ? (
+              <div className="w-9 h-9 rounded-full bg-white p-1 flex items-center justify-center shrink-0 overflow-hidden border border-slate-600">
+                <img
+                  src={state.school.logoKanan}
+                  alt="Logo Sekolah"
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            ) : (
+              <div className="w-9 h-9 rounded-full bg-[#0b5ed7] text-white text-xs font-bold flex items-center justify-center shrink-0 border border-blue-400/40">
+                {userInitials || 'GTK'}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-white truncate">
+                {currentUser.nama}
               </p>
-              <ul className="space-y-0.5">
-                {menuItems
-                  .filter((item) => item.section === secName)
-                  .map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          onClick={() => handleNavigate(item.id)}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                            isActive
-                              ? 'bg-[#0d47a1] text-white font-semibold'
-                              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          <Icon
-                            className={`w-4 h-4 shrink-0 ${
-                              isActive ? 'text-white' : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          />
-                          <span className="truncate">{item.label}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-              </ul>
+              <p
+                className="text-[11px] text-slate-400 truncate"
+                title={currentUser.jabatan || roleDisplayName}
+              >
+                {ROLE_TAB_LABELS[effectiveRole]} · {state.school.jenjang}
+              </p>
             </div>
-          ))}
-        </nav>
+          </div>
 
-        {/* Active User Footer + Own Multi-Role Workspace Switcher (only for roles authorized for THIS account) */}
-        <div className="p-3.5 border-t border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 space-y-3">
           {authorizedRoles.length > 1 && (
-            <div>
-              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-                Ruang Tugas Akun Saya
+            <div className="pt-2 border-t border-slate-700/60">
+              <p className="text-[10px] font-medium text-slate-400 mb-1.5">
+                Pindah Ruang Tugas Akun
               </p>
               <div
-                className={`grid gap-1 bg-slate-200/70 dark:bg-slate-800 p-1 rounded-md ${
+                className={`grid gap-1 bg-slate-900/80 p-1 rounded-md ${
                   authorizedRoles.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
                 }`}
               >
@@ -617,8 +664,8 @@ export default function App() {
                       onClick={() => switchActiveSessionRole(roleOpt)}
                       className={`py-1 px-1.5 text-[11px] font-semibold rounded transition-colors truncate cursor-pointer ${
                         selected
-                          ? 'bg-[#0d47a1] text-white'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
+                          ? 'bg-[#0b5ed7] text-white'
+                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                       }`}
                     >
                       {ROLE_TAB_LABELS[roleOpt]}
@@ -628,91 +675,182 @@ export default function App() {
               </div>
             </div>
           )}
+        </div>
 
-          <div
-            className={`flex items-center justify-between gap-2 ${
-              authorizedRoles.length > 1
-                ? 'pt-2 border-t border-slate-200 dark:border-slate-700'
-                : ''
-            }`}
-          >
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                {currentUser.nama}
-              </p>
-              <p
-                className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
-                title={currentUser.jabatan || roleDisplayName}
+        {/* Collapsible Tree Navigation (Authentic e-Rapor Kemendikdasmen Structure) */}
+        <nav className="flex-1 overflow-y-auto kemdik-sidebar-scroll px-2.5 py-3 space-y-1.5">
+          {/* Primary Top Dashboard Item */}
+          {directItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNavigate(item.id)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  isActive
+                    ? 'bg-[#0b5ed7] text-white shadow-xs'
+                    : 'text-slate-200 hover:bg-slate-800 hover:text-white'
+                }`}
               >
-                Ruang {ROLE_TAB_LABELS[effectiveRole]} · {currentUser.jabatan || roleDisplayName}
-              </p>
-            </div>
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    isActive ? 'text-white' : 'text-blue-300'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+
+          <div className="pt-2 pb-1 px-3 text-[10px] font-semibold tracking-wider text-slate-500">
+            MENU NAVIGASI
+          </div>
+
+          {/* Collapsible Accordion Groups */}
+          {groupedSections.map((secName) => {
+            const itemsInSection = menuItems.filter(
+              (item) => !item.direct && item.section === secName
+            );
+            if (itemsInSection.length === 0) return null;
+            const isExpanded = Boolean(openSections[secName]);
+            const hasActiveChild = itemsInSection.some((it) => it.id === activeTab);
+            const SectionIcon = SECTION_ICONS[secName] ?? FolderOpen;
+
+            return (
+              <div key={secName} className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => toggleSection(secName)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                    hasActiveChild
+                      ? 'bg-slate-800/90 text-white'
+                      : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <SectionIcon
+                      className={`w-4 h-4 shrink-0 ${
+                        hasActiveChild ? 'text-blue-400' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">{secName}</span>
+                  </span>
+                  {isExpanded ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  )}
+                </button>
+
+                {isExpanded && (
+                  <ul className="pl-3 space-y-0.5 pt-0.5">
+                    {itemsInSection.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            onClick={() => handleNavigate(item.id)}
+                            className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                              isActive
+                                ? 'bg-[#0b5ed7] text-white font-semibold'
+                                : 'text-slate-300 hover:bg-slate-800/70 hover:text-white font-normal'
+                            }`}
+                          >
+                            <Icon
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isActive ? 'text-white' : 'text-slate-400'
+                              }`}
+                            />
+                            <span className="truncate">{item.label}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </nav>
+
+        {/* Sidebar Footer: License Status + Logout + Permanent Copyright */}
+        <div className="p-3.5 border-t border-slate-800 bg-[#172130] space-y-2.5 shrink-0">
+          {!license.isActive && (
             <button
               type="button"
-              onClick={() => logout()}
-              className="p-2 text-slate-500 dark:text-slate-400 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-md transition-colors shrink-0 cursor-pointer"
-              title="Keluar ke halaman masuk"
-              aria-label="Keluar"
+              onClick={() => license.openActivationModal()}
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] font-semibold rounded-md transition-colors cursor-pointer text-amber-100 bg-amber-600/25 border border-amber-500/40 hover:bg-amber-600/35"
             >
-              <LogOut className="w-4 h-4" />
+              <KeyRound className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+              <span className="truncate">
+                {license.effectiveStatus === 'PENDING_VERIFICATION'
+                  ? 'Verifikasi Pembayaran...'
+                  : 'Aktivasi Lisensi 1 Tahun'}
+              </span>
             </button>
-          </div>
+          )}
 
-          <div className="pt-2.5 border-t border-slate-200 dark:border-slate-700 space-y-2">
-            {!license.isActive && (
-              <button
-                type="button"
-                onClick={() => license.openActivationModal()}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer text-[#0d47a1] dark:text-blue-300 bg-[#e8f0fe] dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/50"
-              >
-                <span className="inline-flex items-center gap-1.5 truncate">
-                  <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                  {license.effectiveStatus === 'PENDING_VERIFICATION'
-                    ? 'Verifikasi DANA...'
-                    : 'Aktivasi Lisensi 1 Thn'}
-                </span>
-              </button>
-            )}
-            <p className="text-[10px] leading-snug text-slate-500 dark:text-slate-400">
-              {LICENSE_BRANDING.COPYRIGHT_TEXT}
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={() => logout()}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-red-200 bg-red-950/40 hover:bg-red-900/60 border border-red-900/50 rounded-md transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            <span>Keluar Aplikasi</span>
+          </button>
+
+          <p className="text-[10px] leading-snug text-slate-400 text-center">
+            {LICENSE_BRANDING.COPYRIGHT_TEXT}
+          </p>
         </div>
       </aside>
 
       {/* Main Content Workspace */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar */}
-        <header className="no-print sticky top-0 z-20 bg-white dark:bg-[#1e293b] border-b border-slate-200 dark:border-slate-700 px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4 transition-colors">
+        {/* Official Kemendikdasmen Blue Top Navbar */}
+        <header className="no-print sticky top-0 z-20 bg-[#0b5ed7] dark:bg-[#0f172a] border-b border-[#084298] dark:border-slate-800 text-white px-4 sm:px-6 h-14 flex items-center justify-between gap-4 transition-colors">
           <div className="flex items-center gap-3 min-w-0">
+            {/* Mobile drawer button */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-md border border-slate-200 dark:border-slate-700"
+              className="lg:hidden p-1.5 text-white/90 hover:text-white hover:bg-white/15 rounded-md cursor-pointer"
               aria-label="Buka menu navigasi"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0 truncate">
-              <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+            {/* Desktop sidebar collapse toggle (classic AdminLTE e-Rapor Kemendikdasmen) */}
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((v) => !v)}
+              className="hidden lg:inline-flex p-1.5 text-white/90 hover:text-white hover:bg-white/15 rounded-md cursor-pointer"
+              title={sidebarCollapsed ? 'Tampilkan Sidebar' : 'Sembunyikan Sidebar'}
+              aria-label={sidebarCollapsed ? 'Tampilkan Sidebar' : 'Sembunyikan Sidebar'}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <div className="min-w-0 flex items-center gap-2.5 text-xs">
+              <span className="font-bold text-white truncate max-w-[200px] sm:max-w-[320px] lg:max-w-[420px]">
                 {state.school.namaSekolah}
               </span>
-              <span aria-hidden="true">/</span>
-              <span className="text-[#0d47a1] dark:text-blue-400 font-medium truncate">
-                {currentMenu?.label}
+              <span
+                aria-hidden="true"
+                className="hidden md:inline text-blue-200/70"
+              >
+                |
+              </span>
+              <span className="hidden md:inline text-blue-100 font-mono tabular-nums whitespace-nowrap">
+                TA {state.school.tahunAjaran} · Semester {state.school.semester}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <div className="hidden xl:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap font-mono tabular-nums mr-1">
-              <span>Jenjang {state.school.jenjang}</span>
-              <span aria-hidden="true">·</span>
-              <span>TA {state.school.tahunAjaran}</span>
-              <span aria-hidden="true">·</span>
-              <span>Semester {state.school.semester}</span>
-            </div>
-
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => handleNavigate('sinkronisasi')}
@@ -723,8 +861,8 @@ export default function App() {
               }
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 onlineStatus.isOnline
-                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
-                  : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                  ? 'text-white bg-emerald-600/90 hover:bg-emerald-600 border-emerald-400/40'
+                  : 'text-amber-950 bg-amber-300 hover:bg-amber-200 border-amber-400'
               }`}
             >
               {onlineStatus.isOnline ? (
@@ -735,29 +873,29 @@ export default function App() {
               <span>{onlineStatus.isOnline ? 'Online' : 'Offline'}</span>
               {pendingSyncCount > 0 && (
                 <span className="font-mono tabular-nums">
-                  · {pendingSyncCount} Antrean
+                  · {pendingSyncCount}
                 </span>
               )}
             </button>
 
-            <PWAInstallButton compact />
+            <PWAInstallButton compact onBlueHeader />
 
             <button
               type="button"
               onClick={toggleTheme}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-white bg-white/15 hover:bg-white/25 border border-white/20 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               title={isDark ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap (Nyaman Mata)'}
               aria-label={isDark ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
             >
               {isDark ? (
                 <>
-                  <Sun className="w-3.5 h-3.5 text-amber-400" />
-                  <span className="hidden sm:inline">Mode Terang</span>
+                  <Sun className="w-3.5 h-3.5 text-amber-300" />
+                  <span className="hidden sm:inline">Terang</span>
                 </>
               ) : (
                 <>
-                  <Moon className="w-3.5 h-3.5 text-[#0d47a1]" />
-                  <span className="hidden sm:inline">Mode Gelap</span>
+                  <Moon className="w-3.5 h-3.5 text-blue-100" />
+                  <span className="hidden sm:inline">Gelap</span>
                 </>
               )}
             </button>
@@ -767,8 +905,40 @@ export default function App() {
         {/* Commercial Demo Mode Banner (Hidden automatically when ACTIVE) */}
         <DemoModeBanner license={license} />
 
+        {/* Classic e-Rapor Kemendikdasmen Content Header & Breadcrumb Strip */}
+        <div className="no-print bg-white dark:bg-[#1e293b] border-b border-slate-200 dark:border-slate-700/80 px-4 sm:px-6 lg:px-8 py-3">
+          <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+            <h2 className="text-base font-bold text-slate-800 dark:text-slate-100 tracking-tight truncate">
+              {currentMenu?.label}
+            </h2>
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-x-auto"
+            >
+              <button
+                type="button"
+                onClick={() => handleNavigate(menuItems[0]?.id ?? 'dashboard')}
+                className="inline-flex items-center gap-1 text-[#0b5ed7] dark:text-blue-400 hover:underline font-medium cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5" />
+                <span>Beranda</span>
+              </button>
+              {currentMenu && !currentMenu.direct && (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <span>{currentMenu.section}</span>
+                </>
+              )}
+              <span aria-hidden="true">/</span>
+              <span className="text-slate-700 dark:text-slate-200 font-medium">
+                {currentMenu?.label}
+              </span>
+            </nav>
+          </div>
+        </div>
+
         {/* Viewport */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1440px] w-full mx-auto">
           {activeTab === 'dashboard' && (
             <AdminDashboard store={store} onNavigate={handleNavigate} />
           )}
@@ -855,17 +1025,19 @@ export default function App() {
           )}
         </main>
 
-        {/* Permanent Dashboard Copyright Footer */}
-        <footer className="no-print border-t border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-[#1e293b]/80 px-4 sm:px-6 lg:px-8 py-3 text-[11px] text-slate-500 dark:text-slate-400">
+        {/* Permanent Official Footer */}
+        <footer className="no-print border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1e293b] px-4 sm:px-6 lg:px-8 py-3 text-[11px] text-slate-500 dark:text-slate-400">
           <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span>{LICENSE_BRANDING.COPYRIGHT_TEXT}</span>
+            <span>
+              <strong>e-Rapor Kurikulum Merdeka 2025.1</strong> · {LICENSE_BRANDING.COPYRIGHT_TEXT}
+            </span>
             <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
               {!license.isActive && (
                 <>
                   <button
                     type="button"
                     onClick={() => license.openActivationModal()}
-                    className="text-[#0d47a1] dark:text-blue-400 hover:underline font-medium cursor-pointer"
+                    className="text-[#0b5ed7] dark:text-blue-400 hover:underline font-medium cursor-pointer"
                   >
                     Aktivasi Lisensi 1 Tahun
                   </button>
@@ -876,7 +1048,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => license.openSuperAdminModal()}
-                  className="text-slate-600 dark:text-slate-300 hover:text-[#0d47a1] dark:hover:text-blue-400 hover:underline font-medium cursor-pointer"
+                  className="text-slate-600 dark:text-slate-300 hover:text-[#0b5ed7] dark:hover:text-blue-400 hover:underline font-medium cursor-pointer"
                 >
                   Panel Super Admin
                 </button>

@@ -12,9 +12,13 @@ import { DevicePlatform, usePWAInstall } from '../../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
   compact?: boolean;
+  onBlueHeader?: boolean;
 }
 
-export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = false }) => {
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
+  compact = false,
+  onBlueHeader = false,
+}) => {
   const { isInstallable, isInstalled, isInAppBrowser, platform, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [activeTab, setActiveTab] = useState<DevicePlatform>(platform);
@@ -39,17 +43,19 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
     setShowGuideModal(true);
   };
 
+  const buttonClasses = onBlueHeader
+    ? 'text-white bg-white/15 hover:bg-white/25 border border-white/25'
+    : isInstallable
+    ? 'text-white bg-[#0b5ed7] hover:bg-[#084298]'
+    : 'text-[#0b5ed7] dark:text-blue-300 bg-[#e7f1ff] dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-[#0b5ed7]/30 dark:border-blue-700';
+
   return (
     <>
       <button
         type="button"
         disabled={installing}
         onClick={() => void handleClick()}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
-          isInstallable
-            ? 'text-white bg-[#0d47a1] hover:bg-[#09367c]'
-            : 'text-[#0d47a1] dark:text-blue-300 bg-[#e8f0fe] dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-[#0d47a1]/30 dark:border-blue-700'
-        }`}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${buttonClasses}`}
         title={
           isInstallable
             ? 'Klik untuk langsung menginstal aplikasi e-Rapor ke HP atau Laptop Anda'
