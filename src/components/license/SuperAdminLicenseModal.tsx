@@ -38,6 +38,8 @@ export function SuperAdminLicenseModal({ license }: SuperAdminLicenseModalProps)
     authUser,
     isSuperAdminAuthorized,
     adminLoading,
+    adminLoadError,
+    refreshSuperAdminData,
     allSchoolRecords,
     superAdminSignInWithGoogle,
     superAdminSignOut,
@@ -255,7 +257,7 @@ export function SuperAdminLicenseModal({ license }: SuperAdminLicenseModalProps)
                   Total Sekolah (Unik NPSN)
                 </span>
                 <span className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5 block">
-                  {allSchoolRecords.length}
+                  {adminLoadError && allSchoolRecords.length === 0 ? '—' : allSchoolRecords.length}
                 </span>
               </div>
               <div className="border border-slate-200 dark:border-slate-700 rounded-lg p-3.5">
@@ -263,13 +265,13 @@ export function SuperAdminLicenseModal({ license }: SuperAdminLicenseModalProps)
                   Menunggu Verifikasi
                 </span>
                 <span className="text-lg font-bold font-mono tabular-nums text-[#0d47a1] dark:text-blue-400 mt-0.5 block">
-                  {pendingCount}
+                  {adminLoadError && allSchoolRecords.length === 0 ? '—' : pendingCount}
                 </span>
               </div>
               <div className="border border-slate-200 dark:border-slate-700 rounded-lg p-3.5">
                 <span className="text-slate-500 dark:text-slate-400 block">Aktif (365 Hari)</span>
                 <span className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5 block">
-                  {activeCount}
+                  {adminLoadError && allSchoolRecords.length === 0 ? '—' : activeCount}
                 </span>
               </div>
               <div className="border border-slate-200 dark:border-slate-700 rounded-lg p-3.5">
@@ -277,7 +279,7 @@ export function SuperAdminLicenseModal({ license }: SuperAdminLicenseModalProps)
                   Mode Demo / Berakhir
                 </span>
                 <span className="text-lg font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400 mt-0.5 block">
-                  {demoCount}
+                  {adminLoadError && allSchoolRecords.length === 0 ? '—' : demoCount}
                 </span>
               </div>
             </div>
@@ -301,13 +303,24 @@ export function SuperAdminLicenseModal({ license }: SuperAdminLicenseModalProps)
                     untuk menghapus permanen sekolah DEMO / batal berlangganan.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowPinForm((v) => !v)}
-                  className="text-xs font-medium text-[#0d47a1] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer self-start sm:self-auto"
-                >
-                  {showPinForm ? 'Tutup Ubah PIN' : 'Ubah PIN Cadangan'}
-                </button>
+                <div className="flex items-center gap-3 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    disabled={adminLoading}
+                    onClick={() => void refreshSuperAdminData()}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-[#0d47a1] dark:hover:text-blue-400 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                  >
+                    <RotateCcw className={`w-3.5 h-3.5 ${adminLoading ? 'animate-spin' : ''}`} />
+                    Muat Ulang
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPinForm((v) => !v)}
+                    className="text-xs font-medium text-[#0d47a1] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+                  >
+                    {showPinForm ? 'Tutup Ubah PIN' : 'Ubah PIN Cadangan'}
+                  </button>
+                </div>
               </div>
 
               {showPinForm && (
@@ -352,6 +365,22 @@ export function SuperAdminLicenseModal({ license }: SuperAdminLicenseModalProps)
                             <Loader2 className="w-4 h-4 animate-spin text-[#0d47a1]" />
                             Memuat daftar sekolah dari database server...
                           </span>
+                        </td>
+                      </tr>
+                    ) : adminLoadError && allSchoolRecords.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-6 px-4">
+                          <div className="rounded-lg border border-amber-300 dark:border-amber-700/80 bg-amber-50 dark:bg-amber-950/40 p-4 text-xs text-amber-950 dark:text-amber-200 space-y-2">
+                            <div className="flex items-start gap-2">
+                              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                              <div>
+                                <p className="font-semibold">
+                                  Daftar sekolah belum dapat ditampilkan sementara — Data 100% AMAN (tidak hilang)
+                                </p>
+                                <p className="mt-1 leading-relaxed">{adminLoadError}</p>
+                              </div>
+                            </div>
+                          </div>
                         </td>
                       </tr>
                     ) : allSchoolRecords.length === 0 ? (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_SUBJECTS,
   createInitialSeedState,
@@ -84,6 +84,7 @@ import {
   getAccountLookupIdentifiers,
   lookupCloudAccountForLogin,
   mergeClassGradesNonDestructive,
+  resolveScopedClassIdsForUser,
   saveClassGradesSafeToCloud,
   SchoolWorkspaceDoc,
   subscribeCloudSchoolWorkspace,
@@ -538,6 +539,7 @@ export function useERaporStore() {
   const touchedGradeSubjectsByClassRef = useRef<Record<string, Set<string>>>({});
   const cloudWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const knownSyncedClassIdsRef = useRef<Set<string>>(new Set());
+  const allowedSyncedClassIdsRef = useRef<Set<string> | undefined>(undefined);
   const cloudReadyNpsnRef = useRef<string | null>(null);
 
   const recordSelfWrite = useCallback((docKey: string, updatedAt: string) => {
@@ -604,18 +606,28 @@ export function useERaporStore() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const primeCloudSignatures = useCallback((npsnKey: string, nextState: ERaporState) => {
-    lastCloudSyncSignatureRef.current = JSON.stringify({
-      npsn: npsnKey,
-      school: nextState.school,
-      users: nextState.users,
-      security: nextState.security,
-    });
-    lastWorkspaceSignaturesRef.current = computeWorkspaceSignatures(npsnKey, nextState);
-    knownSyncedClassIdsRef.current = new Set(nextState.classes.map((c) => c.id));
-    touchedGradeSubjectsByClassRef.current = {};
-    cloudReadyNpsnRef.current = npsnKey;
-  }, []);
+  const primeCloudSignatures = useCallback(
+    (npsnKey: string, nextState: ERaporState, scopedAllowedClassIds?: Set<string>) => {
+      allowedSyncedClassIdsRef.current = scopedAllowedClassIds;
+      lastCloudSyncSignatureRef.current = JSON.stringify({
+        npsn: npsnKey,
+        school: nextState.school,
+        users: nextState.users,
+        security: nextState.security,
+      });
+      lastWorkspaceSignaturesRef.current = computeWorkspaceSignatures(
+        npsnKey,
+        nextState,
+        scopedAllowedClassIds
+      );
+      knownSyncedClassIdsRef.current = scopedAllowedClassIds
+        ? new Set(scopedAllowedClassIds)
+        : new Set(nextState.classes.map((c) => c.id));
+      touchedGradeSubjectsByClassRef.current = {};
+      cloudReadyNpsnRef.current = npsnKey;
+    },
+    []
+  );
 
   // Purge any legacy localStorage school dumps immediately on boot
   useEffect(() => {
@@ -634,7 +646,9 @@ export function useERaporStore() {
     setIsHydratingCloud(true);
 
     void (async () => {
-      const cloudRes = await fetchFullCloudSchoolWorkspace(savedSession.npsn);
+      const cloudRes = await fetchFullCloudSchoolWorkspace(savedSession.npsn, {
+        forUserId: savedSession.userId,
+      });
       if (cancelled) return;
 
       if (!cloudRes.ok) {
@@ -681,7 +695,15 @@ export function useERaporStore() {
         primaryUser: matchedUser,
       });
 
-      primeCloudSignatures(savedSession.npsn, hydratedState);
+      const scopedIds = resolveScopedClassIdsForUser({
+        user: matchedUser,
+        classes: hydratedState.classes,
+        plottings: hydratedState.plottings,
+        ekskulPlottings: hydratedState.ekskulPlottings,
+      });
+      const allowedSet = scopedIds !== null ? new Set(scopedIds) : undefined;
+
+      primeCloudSignatures(savedSession.npsn, hydratedState, allowedSet);
       setState(hydratedState);
       setCurrentUserId(matchedUser.id);
       const authRoles = getUserAuthorizedRoles(matchedUser, hydratedState);
@@ -698,6 +720,7 @@ export function useERaporStore() {
           npsn: savedSession.npsn,
           state: hydratedState,
           lastSignatures: {},
+          allowedClassIds: allowedSet,
           onBeforeWrite: recordSelfWrite,
           forceAll: true,
         });
@@ -731,11 +754,30 @@ export function useERaporStore() {
     });
   }, [currentUserId, activeSessionRole, state.school.npsn, isHydratingCloud]);
 
-  // Live Multi-Device Real-Time Listener for the active cloud school (profile + master + CP/TP + per-class docs)
-  const activeClassIdsSignature = state.classes
-    .map((c) => c.id)
-    .sort()
-    .join('|');
+  // Ultra-low-quota scoped real-time listener:
+  // Keeps live grade delivery ONLY for Wali Kelas watching their homeroom class(es) (1-2 listeners),
+  // avoiding heavy schoolProfiles/master/multi-class listener storms that exhaust free daily read quota.
+  const activeRealtimeTarget = useMemo(() => {
+    const user = state.users.find((u) => u.id === currentUserId) ?? null;
+    if (!user) {
+      return { classIdsSig: '', docTypesSig: '' };
+    }
+    const effectiveRole = activeSessionRole ?? user.role;
+    if (effectiveRole !== 'WALI_KELAS') {
+      // Admin & Guru Mapel use fresh login hydration, instant transactional saves, and 1-click Refresh
+      return { classIdsSig: '', docTypesSig: '' };
+    }
+    const homeroomIds = new Set<string>();
+    if (user.waliKelasId) homeroomIds.add(user.waliKelasId);
+    for (const cls of state.classes) {
+      if (cls.waliKelasId === user.id) homeroomIds.add(cls.id);
+    }
+    const list = Array.from(homeroomIds).slice(0, 4).sort();
+    return {
+      classIdsSig: list.join('|'),
+      docTypesSig: list.length > 0 ? 'grades' : '',
+    };
+  }, [currentUserId, activeSessionRole, state.users, state.classes]);
 
   useEffect(() => {
     if (!currentUserId || isHydratingCloud) return;
@@ -743,14 +785,31 @@ export function useERaporStore() {
     if (DEMO_SEED_NPSNS.has(npsnKey)) return;
     if (cloudReadyNpsnRef.current !== npsnKey) return;
 
-    const classIds = activeClassIdsSignature ? activeClassIdsSignature.split('|') : [];
+    const classIds = activeRealtimeTarget.classIdsSig
+      ? activeRealtimeTarget.classIdsSig.split('|')
+      : [];
+    const classDocTypes = activeRealtimeTarget.docTypesSig
+      ? (activeRealtimeTarget.docTypesSig.split('|') as (
+          | 'students'
+          | 'grades'
+          | 'wali'
+          | 'attendance'
+        )[])
+      : [];
+
+    if (classIds.length === 0 || classDocTypes.length === 0) {
+      return;
+    }
 
     const unsubscribe = subscribeCloudSchoolWorkspace({
       npsn: npsnKey,
       classIds,
+      classDocTypes,
+      includeProfileAndMaster: false,
       isOwnOrStaleWrite,
       onProfileDeleted: () => {
         cloudReadyNpsnRef.current = null;
+        allowedSyncedClassIdsRef.current = undefined;
         lastCloudSyncSignatureRef.current = '';
         lastWorkspaceSignaturesRef.current = {};
         lastWrittenTimestampsRef.current = {};
@@ -820,7 +879,11 @@ export function useERaporStore() {
         setState((prev) => {
           if (normalizeNpsnKey(prev.school.npsn) !== npsnKey) return prev;
 
-          const prevSigs = computeWorkspaceSignatures(npsnKey, prev);
+          const prevSigs = computeWorkspaceSignatures(
+            npsnKey,
+            prev,
+            allowedSyncedClassIdsRef.current
+          );
           const knownSig = lastWorkspaceSignaturesRef.current[wDoc.docKey];
           const sliceHasLocalDirtyEdits =
             knownSig !== undefined &&
@@ -922,12 +985,18 @@ export function useERaporStore() {
 
           // Keep delta signatures in sync with live server state ONLY when this slice had no pending local edits
           if (!sliceHasLocalDirtyEdits) {
-            const recomputed = computeWorkspaceSignatures(npsnKey, updated);
+            const recomputed = computeWorkspaceSignatures(
+              npsnKey,
+              updated,
+              allowedSyncedClassIdsRef.current
+            );
             if (recomputed[wDoc.docKey]) {
               lastWorkspaceSignaturesRef.current[wDoc.docKey] = recomputed[wDoc.docKey];
             }
           }
-          knownSyncedClassIdsRef.current = new Set(updated.classes.map((c) => c.id));
+          if (!allowedSyncedClassIdsRef.current) {
+            knownSyncedClassIdsRef.current = new Set(updated.classes.map((c) => c.id));
+          }
           return updated;
         });
       },
@@ -938,7 +1007,8 @@ export function useERaporStore() {
     currentUserId,
     isHydratingCloud,
     state.school.npsn,
-    activeClassIdsSignature,
+    activeRealtimeTarget.classIdsSig,
+    activeRealtimeTarget.docTypesSig,
     isOwnOrStaleWrite,
     pushToast,
   ]);
@@ -1006,7 +1076,11 @@ export function useERaporStore() {
           }
         }
 
-        const currentSigs = computeWorkspaceSignatures(npsnKey, snapshotState);
+        const currentSigs = computeWorkspaceSignatures(
+          npsnKey,
+          snapshotState,
+          allowedSyncedClassIdsRef.current
+        );
         const hasDirtySlice = Object.entries(currentSigs).some(
           ([k, sig]) => lastWorkspaceSignaturesRef.current[k] !== sig
         );
@@ -1020,6 +1094,7 @@ export function useERaporStore() {
           state: snapshotState,
           lastSignatures: lastWorkspaceSignaturesRef.current,
           previouslySyncedClassIds: knownSyncedClassIdsRef.current,
+          allowedClassIds: allowedSyncedClassIdsRef.current,
           touchedGradeSubjectsByClass: touchedGradeSubjectsByClassRef.current,
           onBeforeWrite: recordSelfWrite,
         });
@@ -1060,7 +1135,9 @@ export function useERaporStore() {
         }
 
         if (deltaRes.ok) {
-          knownSyncedClassIdsRef.current = new Set(snapshotState.classes.map((c) => c.id));
+          if (!allowedSyncedClassIdsRef.current) {
+            knownSyncedClassIdsRef.current = new Set(snapshotState.classes.map((c) => c.id));
+          }
         } else {
           failedMsg =
             deltaRes.error || 'Gagal menyimpan data modul e-Rapor ke database server cloud.';
@@ -1073,7 +1150,7 @@ export function useERaporStore() {
           setCloudSyncStatus('saved');
         }
       });
-    }, 350);
+    }, 3000);
 
     return () => window.clearTimeout(timer);
   }, [
@@ -1085,10 +1162,52 @@ export function useERaporStore() {
     pushToast,
   ]);
 
+  // Flush any pending local edits immediately when switching apps/tabs on mobile so nothing is lost
+  useEffect(() => {
+    if (!currentUserId || isHydratingCloud) return;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'hidden') return;
+      const snapshotState = latestStateRef.current;
+      const npsnKey = normalizeNpsnKey(snapshotState.school.npsn);
+      if (DEMO_SEED_NPSNS.has(npsnKey) || cloudReadyNpsnRef.current !== npsnKey) return;
+      const currentSigs = computeWorkspaceSignatures(
+        npsnKey,
+        snapshotState,
+        allowedSyncedClassIdsRef.current
+      );
+      const hasDirty = Object.entries(currentSigs).some(
+        ([k, sig]) => lastWorkspaceSignaturesRef.current[k] !== sig
+      );
+      if (!hasDirty) return;
+      void enqueueCloudWrite(async () => {
+        const res = await syncWorkspaceDeltasToCloud({
+          npsn: npsnKey,
+          state: latestStateRef.current,
+          lastSignatures: lastWorkspaceSignaturesRef.current,
+          previouslySyncedClassIds: knownSyncedClassIdsRef.current,
+          allowedClassIds: allowedSyncedClassIdsRef.current,
+          touchedGradeSubjectsByClass: touchedGradeSubjectsByClassRef.current,
+          onBeforeWrite: recordSelfWrite,
+        });
+        if (res.ok) {
+          lastWorkspaceSignaturesRef.current = res.nextSignatures;
+          for (const [k, ts] of Object.entries(res.writtenTimestamps)) {
+            recordSelfWrite(k, ts);
+          }
+        }
+      });
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [currentUserId, isHydratingCloud, enqueueCloudWrite, recordSelfWrite]);
+
   const refreshFromCloud = useCallback(async (): Promise<boolean> => {
     const npsnKey = normalizeNpsnKey(state.school.npsn);
     if (!currentUserId || DEMO_SEED_NPSNS.has(npsnKey)) return false;
-    const cloudRes = await fetchFullCloudSchoolWorkspace(npsnKey);
+    const cloudRes = await fetchFullCloudSchoolWorkspace(npsnKey, {
+      forUserId: currentUserId,
+      forceServer: true,
+    });
     if (!cloudRes.ok || !cloudRes.found || !cloudRes.profile) {
       pushToast(
         'error',
@@ -1106,7 +1225,14 @@ export function useERaporStore() {
       cloudWorkspace: cloudRes,
       primaryUser: activeUser,
     });
-    primeCloudSignatures(npsnKey, hydrated);
+    const scopedIds = resolveScopedClassIdsForUser({
+      user: activeUser,
+      classes: hydrated.classes,
+      plottings: hydrated.plottings,
+      ekskulPlottings: hydrated.ekskulPlottings,
+    });
+    const allowedSet = scopedIds !== null ? new Set(scopedIds) : undefined;
+    primeCloudSignatures(npsnKey, hydrated, allowedSet);
     setState(hydrated);
     setCloudSyncStatus('saved');
     pushToast('success', 'Data Disegarkan dari Server Cloud', hydrated.school.namaSekolah);
@@ -1356,9 +1482,7 @@ export function useERaporStore() {
             school: resolvedSchool,
             users: resolvedUsers,
             security: resolvedSecurity,
-            onBeforeWrite: (docKey, updatedAt) => {
-              lastWrittenTimestampsRef.current[docKey] = updatedAt;
-            },
+            onBeforeWrite: recordSelfWrite,
             force: true,
           });
           if (!bootRes.ok) {
@@ -1404,8 +1528,17 @@ export function useERaporStore() {
           }
         }
 
-        // Hydrate 100% of school workspace LIVE from Firestore server (zero localStorage, zero dummy overlap!)
-        const fullWorkspaceRes = await fetchFullCloudSchoolWorkspace(targetNpsnKey);
+        // Hydrate scoped school workspace from Firestore server (reuse already-fetched profile to avoid double-reading heavy logos!)
+        const fullWorkspaceRes = await fetchFullCloudSchoolWorkspace(targetNpsnKey, {
+          forUserId: resolvedUser.id,
+          prefetchedProfile: {
+            npsn: targetNpsnKey,
+            school: resolvedSchool,
+            users: resolvedUsers,
+            security: resolvedSecurity,
+            updatedAt: new Date().toISOString(),
+          },
+        });
         if (!fullWorkspaceRes.ok) {
           return {
             ok: false,
@@ -1427,6 +1560,14 @@ export function useERaporStore() {
           cloudWorkspace: fullWorkspaceRes,
           primaryUser: resolvedUser,
         });
+
+        const scopedIds = resolveScopedClassIdsForUser({
+          user: resolvedUser,
+          classes: nextState.classes,
+          plottings: nextState.plottings,
+          ekskulPlottings: nextState.ekskulPlottings,
+        });
+        const allowedSet = scopedIds !== null ? new Set(scopedIds) : undefined;
 
         // Verify role authorization against server account + server school assignments
         const authorizedRoles = getUserAuthorizedRoles(resolvedUser, nextState);
@@ -1476,9 +1617,8 @@ export function useERaporStore() {
             npsn: targetNpsnKey,
             state: nextState,
             lastSignatures: {},
-            onBeforeWrite: (docKey, updatedAt) => {
-              lastWrittenTimestampsRef.current[docKey] = updatedAt;
-            },
+            allowedClassIds: allowedSet,
+            onBeforeWrite: recordSelfWrite,
             forceAll: true,
           });
           if (!seedWrite.ok) {
@@ -1488,12 +1628,14 @@ export function useERaporStore() {
               seedWrite.error || 'Gagal menyimpan struktur awal ke server cloud.'
             );
           } else {
-            Object.assign(lastWrittenTimestampsRef.current, seedWrite.writtenTimestamps);
+            for (const [k, ts] of Object.entries(seedWrite.writtenTimestamps)) {
+              recordSelfWrite(k, ts);
+            }
           }
         }
 
         // Prime cloud signatures so hydrated state does not echo-write back
-        primeCloudSignatures(targetNpsnKey, nextState);
+        primeCloudSignatures(targetNpsnKey, nextState, allowedSet);
 
         // Commit hydrated Full-Cloud school state & remove all dummy artifacts
         setState(nextState);
@@ -1516,6 +1658,15 @@ export function useERaporStore() {
           `${resolvedSchool.namaSekolah} (NPSN ${targetNpsnKey}) · ${ROLE_TAB_LABELS[effectiveRole]} · ${licenseLabel}`
         );
         return { ok: true };
+      }
+
+      if (cloudRes.quotaExceeded) {
+        return {
+          ok: false,
+          error:
+            cloudRes.error ||
+            'Kuota baca harian database server cloud sedang penuh. Data sekolah & nilai Anda 100% aman di server (tidak ada yang hilang). Kuota gratis reset otomatis pukul 14:00 WIB.',
+        };
       }
 
       // =========================================================================
@@ -1770,9 +1921,7 @@ export function useERaporStore() {
         school: nextSchool,
         users: updatedUsers,
         security: nextSecurity,
-        onBeforeWrite: (docKey, updatedAt) => {
-          lastWrittenTimestampsRef.current[docKey] = updatedAt;
-        },
+        onBeforeWrite: recordSelfWrite,
         force: true,
       });
 
@@ -1811,9 +1960,7 @@ export function useERaporStore() {
           npsn,
           state: nextRegisteredState,
           lastSignatures: {},
-          onBeforeWrite: (docKey, updatedAt) => {
-            lastWrittenTimestampsRef.current[docKey] = updatedAt;
-          },
+          onBeforeWrite: recordSelfWrite,
           forceAll: true,
         }),
         ensureSchoolLicenseDemoInCloud(npsn, namaSekolah),
@@ -2280,9 +2427,7 @@ export function useERaporStore() {
           users: nextUsersForCloud,
           security: state.security,
           deactivatedIdentifiers: removedIdentifiers.length > 0 ? removedIdentifiers : undefined,
-          onBeforeWrite: (docKey, updatedAt) => {
-            lastWrittenTimestampsRef.current[docKey] = updatedAt;
-          },
+          onBeforeWrite: recordSelfWrite,
         });
         if (syncRes.ok) {
           lastCloudSyncSignatureRef.current = JSON.stringify({
@@ -2738,6 +2883,9 @@ export function useERaporStore() {
       ) {
         const prevSigs = { ...lastWorkspaceSignaturesRef.current };
         const prevClassIds = new Set(knownSyncedClassIdsRef.current);
+        const prevAllowedClassIds = allowedSyncedClassIdsRef.current
+          ? new Set(allowedSyncedClassIdsRef.current)
+          : undefined;
         const touchedCopy: Record<string, Set<string>> = {};
         for (const [cid, set] of Object.entries(touchedGradeSubjectsByClassRef.current)) {
           touchedCopy[cid] = new Set(set);
@@ -2748,12 +2896,14 @@ export function useERaporStore() {
             state: snapshotState,
             lastSignatures: prevSigs,
             previouslySyncedClassIds: prevClassIds,
+            allowedClassIds: prevAllowedClassIds,
             touchedGradeSubjectsByClass: touchedCopy,
           });
         });
       }
 
       cloudReadyNpsnRef.current = null;
+      allowedSyncedClassIdsRef.current = undefined;
       lastCloudSyncSignatureRef.current = '';
       lastWorkspaceSignaturesRef.current = {};
       lastWrittenTimestampsRef.current = {};

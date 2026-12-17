@@ -5,7 +5,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getDocFromServer,
+  getDocs,
   onSnapshot,
   setDoc,
 } from 'firebase/firestore';
@@ -36,6 +36,8 @@ import {
   deleteCloudSchoolProfile,
   DEMO_SEED_NPSNS,
   ensureSchoolCloudAccountFromLicense,
+  formatCloudErrorMessage,
+  isFirestoreQuotaError,
 } from '../services/cloudSchoolService';
 
 export interface SchoolActivationEvent {
@@ -106,6 +108,7 @@ export function useLicenseManager(
     Record<string, PaymentConfirmationSubmission>
   >({});
   const [adminLoading, setAdminLoading] = useState<boolean>(false);
+  const [adminLoadError, setAdminLoadError] = useState<string | null>(null);
   const [superAdminPinHash, setSuperAdminPinHash] = useState<string | undefined>(undefined);
 
   // UI modal states
@@ -158,6 +161,12 @@ export function useLicenseManager(
 
   // Subscribe live to active school's permanent server license document by unique NPSN ID
   useEffect(() => {
+    if (DEMO_SEED_NPSNS.has(currentNpsnKey)) {
+      setActiveSchoolDoc(null);
+      setActiveSchoolLoading(false);
+      return;
+    }
+
     setActiveSchoolLoading(true);
     let cancelled = false;
     const ref = doc(db, 'schoolLicenses', currentNpsnKey);
@@ -180,13 +189,7 @@ export function useLicenseManager(
       setActiveSchoolLoading(false);
     };
 
-    // Force immediate live read from Firestore server first (bypasses stale browser cache)
-    void getDocFromServer(ref)
-      .then((snap) => applySnap(snap.exists() ? (snap.data() as FirestoreSchoolLicenseDoc) : null))
-      .catch(() => {
-        // onSnapshot below handles offline / fallback cleanly
-      });
-
+    // Single live listener on active school license (avoid duplicate getDocFromServer read)
     const unsubscribe = onSnapshot(
       ref,
       (snap) => {
@@ -236,112 +239,83 @@ export function useLicenseManager(
     void syncName();
   }, [activeSchoolDoc, currentNpsnKey, school.namaSekolah]);
 
-  // Super Admin real-time subscriptions to all schoolLicenses + private licenseSubmissions + superAdmin config
+  // Quota-efficient one-time fetch for Super Admin collections (avoids heavy continuous onSnapshot on 650KB proof images)
+  const loadSuperAdminCollections = useCallback(async () => {
+    if (!isSuperAdminAuthorized) return;
+    setAdminLoading(true);
+    setAdminLoadError(null);
+    try {
+      const [licensesSnap, submissionsSnap, configSnap] = await Promise.all([
+        getDocs(collection(db, 'schoolLicenses')),
+        getDocs(collection(db, 'licenseSubmissions')),
+        getDoc(doc(db, 'appConfig', 'superAdmin')).catch(() => null),
+      ]);
+
+      const map: Record<string, SchoolLicenseRecord> = {};
+      licensesSnap.forEach((docSnap) => {
+        const key = normalizeNpsnKey(docSnap.id);
+        const data = docSnap.data() as FirestoreSchoolLicenseDoc;
+        map[key] = {
+          npsn: data.npsn || key,
+          namaSekolah: data.namaSekolah || `Sekolah NPSN ${key}`,
+          status: data.status || 'DEMO',
+          registeredAt: data.registeredAt || new Date().toISOString(),
+          activatedAt: data.activatedAt,
+          expiresAt: data.expiresAt,
+          activatedBy: data.activatedBy,
+        };
+      });
+      setAdminSchoolDocs(map);
+
+      const subMap: Record<string, PaymentConfirmationSubmission> = {};
+      submissionsSnap.forEach((docSnap) => {
+        const key = normalizeNpsnKey(docSnap.id);
+        const data = docSnap.data() as PaymentConfirmationSubmission;
+        subMap[key] = {
+          npsn: data.npsn || key,
+          namaSekolah: data.namaSekolah || '',
+          namaPengirimDana: data.namaPengirimDana || '',
+          noWaSekolah: data.noWaSekolah || '',
+          buktiTransferDataUrl: data.buktiTransferDataUrl || undefined,
+          submittedAt: data.submittedAt || new Date().toISOString(),
+        };
+      });
+      setAdminSubmissions(subMap);
+
+      if (configSnap && configSnap.exists()) {
+        const data = configSnap.data() as { superAdminPinHash?: string };
+        setSuperAdminPinHash(data.superAdminPinHash);
+      } else {
+        setSuperAdminPinHash(undefined);
+      }
+      setAdminLoadError(null);
+    } catch (error) {
+      const errMsg = isFirestoreQuotaError(error)
+        ? formatCloudErrorMessage(error, 'Gagal memuat daftar sekolah')
+        : 'Gagal memuat daftar sekolah dari database server. Data sekolah tetap aman di server — periksa koneksi internet atau izin akun Super Admin lalu klik Muat Ulang.';
+      setAdminLoadError(errMsg);
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'schoolLicenses');
+      } catch {
+        pushToast(
+          'error',
+          isFirestoreQuotaError(error)
+            ? 'Kuota Harian Database Server Penuh'
+            : 'Gagal Memuat Daftar Sekolah',
+          errMsg
+        );
+      }
+    } finally {
+      setAdminLoading(false);
+    }
+  }, [isSuperAdminAuthorized, pushToast]);
+
   useEffect(() => {
     if (!superAdminModalOpen || !isSuperAdminAuthorized) {
       return;
     }
-
-    setAdminLoading(true);
-    let licensesLoaded = false;
-    let submissionsLoaded = false;
-
-    const markReady = () => {
-      if (licensesLoaded && submissionsLoaded) {
-        setAdminLoading(false);
-      }
-    };
-
-    const unsubLicenses = onSnapshot(
-      collection(db, 'schoolLicenses'),
-      (snapshot) => {
-        const map: Record<string, SchoolLicenseRecord> = {};
-        snapshot.forEach((docSnap) => {
-          const key = normalizeNpsnKey(docSnap.id);
-          const data = docSnap.data() as FirestoreSchoolLicenseDoc;
-          map[key] = {
-            npsn: data.npsn || key,
-            namaSekolah: data.namaSekolah || `Sekolah NPSN ${key}`,
-            status: data.status || 'DEMO',
-            registeredAt: data.registeredAt || new Date().toISOString(),
-            activatedAt: data.activatedAt,
-            expiresAt: data.expiresAt,
-            activatedBy: data.activatedBy,
-          };
-        });
-        setAdminSchoolDocs(map);
-        licensesLoaded = true;
-        markReady();
-      },
-      (error) => {
-        setAdminLoading(false);
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'schoolLicenses');
-        } catch {
-          pushToast(
-            'error',
-            'Gagal Memuat Daftar Sekolah',
-            'Pastikan akun Google Super Admin memiliki akses Firestore yang valid.'
-          );
-        }
-      }
-    );
-
-    const unsubSubmissions = onSnapshot(
-      collection(db, 'licenseSubmissions'),
-      (snapshot) => {
-        const subMap: Record<string, PaymentConfirmationSubmission> = {};
-        snapshot.forEach((docSnap) => {
-          const key = normalizeNpsnKey(docSnap.id);
-          const data = docSnap.data() as PaymentConfirmationSubmission;
-          subMap[key] = {
-            npsn: data.npsn || key,
-            namaSekolah: data.namaSekolah || '',
-            namaPengirimDana: data.namaPengirimDana || '',
-            noWaSekolah: data.noWaSekolah || '',
-            buktiTransferDataUrl: data.buktiTransferDataUrl || undefined,
-            submittedAt: data.submittedAt || new Date().toISOString(),
-          };
-        });
-        setAdminSubmissions(subMap);
-        submissionsLoaded = true;
-        markReady();
-      },
-      (error) => {
-        setAdminLoading(false);
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'licenseSubmissions');
-        } catch {
-          pushToast(
-            'error',
-            'Gagal Memuat Bukti Konfirmasi DANA',
-            'Periksa hak akses Super Admin pada database server.'
-          );
-        }
-      }
-    );
-
-    const unsubConfig = onSnapshot(
-      doc(db, 'appConfig', 'superAdmin'),
-      (docSnap) => {
-        if (docSnap.exists()) {
-          const data = docSnap.data() as { superAdminPinHash?: string };
-          setSuperAdminPinHash(data.superAdminPinHash);
-        } else {
-          setSuperAdminPinHash(undefined);
-        }
-      },
-      () => {
-        // Optional config document
-      }
-    );
-
-    return () => {
-      unsubLicenses();
-      unsubSubmissions();
-      unsubConfig();
-    };
-  }, [superAdminModalOpen, isSuperAdminAuthorized, pushToast]);
+    void loadSuperAdminCollections();
+  }, [superAdminModalOpen, isSuperAdminAuthorized, loadSuperAdminCollections]);
 
   const currentRecord: SchoolLicenseRecord = useMemo(() => {
     if (activeSchoolDoc) {
@@ -421,8 +395,13 @@ export function useLicenseManager(
           );
           return { ok: true };
         }
-      } catch {
-        // Not an admin
+      } catch (err) {
+        if (isFirestoreQuotaError(err)) {
+          return {
+            ok: false,
+            message: formatCloudErrorMessage(err, 'Gagal memverifikasi akses Super Admin'),
+          };
+        }
       }
 
       setIsSuperAdminAuthorized(false);
@@ -693,6 +672,19 @@ export function useLicenseManager(
         await setDoc(ref, payload);
         await ensureSchoolCloudAccountFromLicense(key, resolvedSchoolName);
 
+        setAdminSchoolDocs((prev) => ({
+          ...prev,
+          [key]: {
+            npsn: payload.npsn,
+            namaSekolah: payload.namaSekolah,
+            status: payload.status,
+            registeredAt: payload.registeredAt,
+            activatedAt: payload.activatedAt,
+            expiresAt: payload.expiresAt,
+            activatedBy: payload.activatedBy,
+          },
+        }));
+
         setActivationModalOpen(false);
         setPaywallBlockedFeature(null);
 
@@ -720,7 +712,7 @@ export function useLicenseManager(
           pushToast(
             'error',
             'Gagal Mengaktifkan Lisensi di Server',
-            'Periksa koneksi internet dan izin akun Super Admin.'
+            formatCloudErrorMessage(error, 'Periksa koneksi internet dan izin akun Super Admin')
           );
         }
         return false;
@@ -757,6 +749,15 @@ export function useLicenseManager(
           updatedAt: nowIso,
         });
         await setDoc(ref, payload);
+        setAdminSchoolDocs((prev) => ({
+          ...prev,
+          [key]: {
+            npsn: payload.npsn,
+            namaSekolah: payload.namaSekolah,
+            status: payload.status,
+            registeredAt: payload.registeredAt,
+          },
+        }));
 
         pushToast(
           'info',
@@ -768,7 +769,11 @@ export function useLicenseManager(
         try {
           handleFirestoreError(error, OperationType.UPDATE, `schoolLicenses/${key}`);
         } catch {
-          pushToast('error', 'Gagal Mengubah Status Lisensi');
+          pushToast(
+            'error',
+            'Gagal Mengubah Status Lisensi',
+            formatCloudErrorMessage(error, 'Gagal memperbarui status lisensi')
+          );
         }
         return false;
       }
@@ -914,6 +919,8 @@ export function useLicenseManager(
     isSuperAdminAuthorized,
     activeSchoolLoading,
     adminLoading,
+    adminLoadError,
+    refreshSuperAdminData: loadSuperAdminCollections,
     currentRecord,
     effectiveStatus,
     isActive,
