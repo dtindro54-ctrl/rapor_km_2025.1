@@ -83,10 +83,13 @@ import {
   FullCloudSchoolWorkspaceResult,
   getAccountLookupIdentifiers,
   lookupCloudAccountForLogin,
+  mergeClassGradesNonDestructive,
+  saveClassGradesSafeToCloud,
   SchoolWorkspaceDoc,
   subscribeCloudSchoolWorkspace,
   syncSchoolAndAccountsToCloud,
   syncWorkspaceDeltasToCloud,
+  toSafeClassDocId,
 } from '../services/cloudSchoolService';
 
 export interface MasterCpTpBulkResult {
@@ -525,11 +528,66 @@ export function useERaporStore() {
   const onlineStatus = useOnlineStatus();
   const { isOnline } = onlineStatus;
 
+  const latestStateRef = useRef<ERaporState>(state);
+  latestStateRef.current = state;
+
   const lastCloudSyncSignatureRef = useRef<string>('');
   const lastWorkspaceSignaturesRef = useRef<Record<string, string>>({});
   const lastWrittenTimestampsRef = useRef<Record<string, string>>({});
+  const recentWrittenTimestampsRef = useRef<Record<string, Set<string>>>({});
+  const touchedGradeSubjectsByClassRef = useRef<Record<string, Set<string>>>({});
+  const cloudWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const knownSyncedClassIdsRef = useRef<Set<string>>(new Set());
   const cloudReadyNpsnRef = useRef<string | null>(null);
+
+  const recordSelfWrite = useCallback((docKey: string, updatedAt: string) => {
+    if (!docKey || !updatedAt) return;
+    const prevLatest = lastWrittenTimestampsRef.current[docKey];
+    if (!prevLatest || updatedAt > prevLatest) {
+      lastWrittenTimestampsRef.current[docKey] = updatedAt;
+    }
+    let set = recentWrittenTimestampsRef.current[docKey];
+    if (!set) {
+      set = new Set<string>();
+      recentWrittenTimestampsRef.current[docKey] = set;
+    }
+    set.add(updatedAt);
+    if (set.size > 40) {
+      const oldest = set.values().next().value;
+      if (oldest) set.delete(oldest);
+    }
+  }, []);
+
+  const isOwnOrStaleWrite = useCallback((docKey: string, updatedAt: string): boolean => {
+    if (!updatedAt) return false;
+    if (recentWrittenTimestampsRef.current[docKey]?.has(updatedAt)) {
+      return true;
+    }
+    const latestOwn = lastWrittenTimestampsRef.current[docKey];
+    if (latestOwn && updatedAt <= latestOwn) {
+      return true;
+    }
+    return false;
+  }, []);
+
+  const markGradeSubjectTouched = useCallback((classId: string, subjectId: string) => {
+    if (!classId || !subjectId) return;
+    let set = touchedGradeSubjectsByClassRef.current[classId];
+    if (!set) {
+      set = new Set<string>();
+      touchedGradeSubjectsByClassRef.current[classId] = set;
+    }
+    set.add(subjectId);
+  }, []);
+
+  const enqueueCloudWrite = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const run = cloudWriteQueueRef.current.then(task, task);
+    cloudWriteQueueRef.current = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }, []);
 
   const pushToast = useCallback(
     (type: ToastMessage['type'], title: string, description?: string) => {
@@ -555,6 +613,7 @@ export function useERaporStore() {
     });
     lastWorkspaceSignaturesRef.current = computeWorkspaceSignatures(npsnKey, nextState);
     knownSyncedClassIdsRef.current = new Set(nextState.classes.map((c) => c.id));
+    touchedGradeSubjectsByClassRef.current = {};
     cloudReadyNpsnRef.current = npsnKey;
   }, []);
 
@@ -639,14 +698,14 @@ export function useERaporStore() {
           npsn: savedSession.npsn,
           state: hydratedState,
           lastSignatures: {},
-          onBeforeWrite: (docKey, updatedAt) => {
-            lastWrittenTimestampsRef.current[docKey] = updatedAt;
-          },
+          onBeforeWrite: recordSelfWrite,
           forceAll: true,
         });
         if (initWrite.ok) {
           lastWorkspaceSignaturesRef.current = initWrite.nextSignatures;
-          Object.assign(lastWrittenTimestampsRef.current, initWrite.writtenTimestamps);
+          for (const [k, ts] of Object.entries(initWrite.writtenTimestamps)) {
+            recordSelfWrite(k, ts);
+          }
         }
       }
     })();
@@ -689,12 +748,14 @@ export function useERaporStore() {
     const unsubscribe = subscribeCloudSchoolWorkspace({
       npsn: npsnKey,
       classIds,
-      getLastWrittenTimestamp: (docKey) => lastWrittenTimestampsRef.current[docKey],
+      isOwnOrStaleWrite,
       onProfileDeleted: () => {
         cloudReadyNpsnRef.current = null;
         lastCloudSyncSignatureRef.current = '';
         lastWorkspaceSignaturesRef.current = {};
         lastWrittenTimestampsRef.current = {};
+        recentWrittenTimestampsRef.current = {};
+        touchedGradeSubjectsByClassRef.current = {};
         knownSyncedClassIdsRef.current = new Set();
         saveLightweightSession(null);
         setCurrentUserId(null);
@@ -758,10 +819,16 @@ export function useERaporStore() {
       onWorkspaceDocUpdate: (wDoc: SchoolWorkspaceDoc) => {
         setState((prev) => {
           if (normalizeNpsnKey(prev.school.npsn) !== npsnKey) return prev;
-          // Dirty-local guard: if this specific workspace slice has unsaved local edits pending debounce, do not clobber them
+
           const prevSigs = computeWorkspaceSignatures(npsnKey, prev);
           const knownSig = lastWorkspaceSignaturesRef.current[wDoc.docKey];
-          if (knownSig !== undefined && prevSigs[wDoc.docKey] !== undefined && prevSigs[wDoc.docKey] !== knownSig) {
+          const sliceHasLocalDirtyEdits =
+            knownSig !== undefined &&
+            prevSigs[wDoc.docKey] !== undefined &&
+            prevSigs[wDoc.docKey] !== knownSig;
+
+          // For non-grade slices, skip incoming update if local edits are still waiting to flush
+          if (wDoc.docType !== 'grades' && sliceHasLocalDirtyEdits) {
             return prev;
           }
 
@@ -803,11 +870,21 @@ export function useERaporStore() {
               ],
             };
           } else if (wDoc.docType === 'grades') {
+            // Non-destructive real-time grade merge:
+            // Pulls fresh grades from other teachers immediately while NEVER overwriting
+            // locally edited subjects or downgrading syncedToWali=true.
+            const prevClassGrades = prev.grades.filter((g) => g.classId === wDoc.classId);
+            const touchedSet = touchedGradeSubjectsByClassRef.current[wDoc.classId];
+            const mergedClassGrades = mergeClassGradesNonDestructive({
+              serverItems: wDoc.items ?? [],
+              localItems: prevClassGrades,
+              touchedSubjectIds: sliceHasLocalDirtyEdits ? touchedSet : undefined,
+            });
             updated = {
               ...prev,
               grades: [
                 ...prev.grades.filter((g) => g.classId !== wDoc.classId),
-                ...(wDoc.items ?? []),
+                ...mergedClassGrades,
               ],
             };
           } else if (wDoc.docType === 'wali') {
@@ -843,10 +920,12 @@ export function useERaporStore() {
             };
           }
 
-          // Keep delta signatures in sync with live server state so no echo write occurs
-          const recomputed = computeWorkspaceSignatures(npsnKey, updated);
-          if (recomputed[wDoc.docKey]) {
-            lastWorkspaceSignaturesRef.current[wDoc.docKey] = recomputed[wDoc.docKey];
+          // Keep delta signatures in sync with live server state ONLY when this slice had no pending local edits
+          if (!sliceHasLocalDirtyEdits) {
+            const recomputed = computeWorkspaceSignatures(npsnKey, updated);
+            if (recomputed[wDoc.docKey]) {
+              lastWorkspaceSignaturesRef.current[wDoc.docKey] = recomputed[wDoc.docKey];
+            }
           }
           knownSyncedClassIdsRef.current = new Set(updated.classes.map((c) => c.id));
           return updated;
@@ -855,9 +934,27 @@ export function useERaporStore() {
     });
 
     return () => unsubscribe();
-  }, [currentUserId, isHydratingCloud, state.school.npsn, activeClassIdsSignature, pushToast]);
+  }, [
+    currentUserId,
+    isHydratingCloud,
+    state.school.npsn,
+    activeClassIdsSignature,
+    isOwnOrStaleWrite,
+    pushToast,
+  ]);
 
-  // Automatic debounced Full-Cloud Sync for Profile, Accounts & ALL Workspace Modules (Master, CP/TP, Students, Grades, Wali/P5/Ekskul, Attendance)
+  // Protect against closing or refreshing browser tab while cloud write is actively in flight
+  useEffect(() => {
+    if (cloudSyncStatus !== 'saving') return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [cloudSyncStatus]);
+
+  // Automatic serialized debounced Full-Cloud Sync for Profile, Accounts & ALL Workspace Modules
   useEffect(() => {
     if (!currentUserId || isHydratingCloud) return;
     const npsnKey = normalizeNpsnKey(state.school.npsn);
@@ -873,49 +970,97 @@ export function useERaporStore() {
     const profileDirty = lastCloudSyncSignatureRef.current !== profileSig;
 
     const timer = window.setTimeout(() => {
-      void (async () => {
+      void enqueueCloudWrite(async () => {
+        if (cloudReadyNpsnRef.current !== npsnKey) return;
+        const snapshotState = latestStateRef.current;
+        if (normalizeNpsnKey(snapshotState.school.npsn) !== npsnKey) return;
+
+        const currentProfileSig = JSON.stringify({
+          npsn: npsnKey,
+          school: snapshotState.school,
+          users: snapshotState.users,
+          security: snapshotState.security,
+        });
+        const isProfileDirtyNow =
+          profileDirty || lastCloudSyncSignatureRef.current !== currentProfileSig;
+
         let hadWrite = false;
         let failedMsg: string | null = null;
 
-        if (profileDirty) {
+        if (isProfileDirtyNow) {
           hadWrite = true;
           setCloudSyncStatus('saving');
           const profRes = await syncSchoolAndAccountsToCloud({
-            school: state.school,
-            users: state.users,
-            security: state.security,
-            onBeforeWrite: (docKey, updatedAt) => {
-              lastWrittenTimestampsRef.current[docKey] = updatedAt;
-            },
+            school: snapshotState.school,
+            users: snapshotState.users,
+            security: snapshotState.security,
+            onBeforeWrite: recordSelfWrite,
           });
           if (profRes.ok) {
-            lastCloudSyncSignatureRef.current = profileSig;
+            lastCloudSyncSignatureRef.current = currentProfileSig;
             if (profRes.updatedAt) {
-              lastWrittenTimestampsRef.current['__profile__'] = profRes.updatedAt;
+              recordSelfWrite('__profile__', profRes.updatedAt);
             }
           } else {
             failedMsg = profRes.error || 'Gagal menyimpan profil sekolah ke server cloud.';
           }
         }
 
+        const currentSigs = computeWorkspaceSignatures(npsnKey, snapshotState);
+        const hasDirtySlice = Object.entries(currentSigs).some(
+          ([k, sig]) => lastWorkspaceSignaturesRef.current[k] !== sig
+        );
+
+        if (hasDirtySlice) {
+          setCloudSyncStatus('saving');
+        }
+
         const deltaRes = await syncWorkspaceDeltasToCloud({
           npsn: npsnKey,
-          state,
+          state: snapshotState,
           lastSignatures: lastWorkspaceSignaturesRef.current,
           previouslySyncedClassIds: knownSyncedClassIdsRef.current,
-          onBeforeWrite: (docKey, updatedAt) => {
-            lastWrittenTimestampsRef.current[docKey] = updatedAt;
-          },
+          touchedGradeSubjectsByClass: touchedGradeSubjectsByClassRef.current,
+          onBeforeWrite: recordSelfWrite,
         });
 
         if (deltaRes.writtenKeys.length > 0) {
           hadWrite = true;
         }
         lastWorkspaceSignaturesRef.current = deltaRes.nextSignatures;
-        Object.assign(lastWrittenTimestampsRef.current, deltaRes.writtenTimestamps);
+        for (const [k, ts] of Object.entries(deltaRes.writtenTimestamps)) {
+          recordSelfWrite(k, ts);
+        }
+
+        // If transactional grade merge pulled in grades written concurrently by other teachers, reflect them cleanly
+        const mergedClassIds = Object.keys(deltaRes.mergedGradesByClass);
+        if (deltaRes.ok && mergedClassIds.length > 0) {
+          setState((prev) => {
+            if (normalizeNpsnKey(prev.school.npsn) !== npsnKey) return prev;
+            let nextGrades = prev.grades;
+            let changed = false;
+            for (const cid of mergedClassIds) {
+              const serverMerged = deltaRes.mergedGradesByClass[cid];
+              const localClassGrades = nextGrades.filter((g) => g.classId === cid);
+              const safeMerged = mergeClassGradesNonDestructive({
+                serverItems: serverMerged,
+                localItems: localClassGrades,
+                touchedSubjectIds: touchedGradeSubjectsByClassRef.current[cid],
+              });
+              if (JSON.stringify(safeMerged) !== JSON.stringify(localClassGrades)) {
+                nextGrades = [
+                  ...nextGrades.filter((g) => g.classId !== cid),
+                  ...safeMerged,
+                ];
+                changed = true;
+              }
+            }
+            return changed ? { ...prev, grades: nextGrades } : prev;
+          });
+        }
 
         if (deltaRes.ok) {
-          knownSyncedClassIdsRef.current = new Set(state.classes.map((c) => c.id));
+          knownSyncedClassIdsRef.current = new Set(snapshotState.classes.map((c) => c.id));
         } else {
           failedMsg =
             deltaRes.error || 'Gagal menyimpan data modul e-Rapor ke database server cloud.';
@@ -927,11 +1072,18 @@ export function useERaporStore() {
         } else if (hadWrite) {
           setCloudSyncStatus('saved');
         }
-      })();
-    }, 450);
+      });
+    }, 350);
 
     return () => window.clearTimeout(timer);
-  }, [currentUserId, isHydratingCloud, state, pushToast]);
+  }, [
+    currentUserId,
+    isHydratingCloud,
+    state,
+    enqueueCloudWrite,
+    recordSelfWrite,
+    pushToast,
+  ]);
 
   const refreshFromCloud = useCallback(async (): Promise<boolean> => {
     const npsnKey = normalizeNpsnKey(state.school.npsn);
@@ -2577,10 +2729,36 @@ export function useERaporStore() {
 
   const logout = useCallback(
     (reason?: string) => {
+      // Best-effort immediate flush of any unsaved cloud workspace edits before tearing down session
+      const snapshotState = latestStateRef.current;
+      const npsnKey = normalizeNpsnKey(snapshotState.school.npsn);
+      if (
+        !DEMO_SEED_NPSNS.has(npsnKey) &&
+        cloudReadyNpsnRef.current === npsnKey
+      ) {
+        const prevSigs = { ...lastWorkspaceSignaturesRef.current };
+        const prevClassIds = new Set(knownSyncedClassIdsRef.current);
+        const touchedCopy: Record<string, Set<string>> = {};
+        for (const [cid, set] of Object.entries(touchedGradeSubjectsByClassRef.current)) {
+          touchedCopy[cid] = new Set(set);
+        }
+        void enqueueCloudWrite(async () => {
+          await syncWorkspaceDeltasToCloud({
+            npsn: npsnKey,
+            state: snapshotState,
+            lastSignatures: prevSigs,
+            previouslySyncedClassIds: prevClassIds,
+            touchedGradeSubjectsByClass: touchedCopy,
+          });
+        });
+      }
+
       cloudReadyNpsnRef.current = null;
       lastCloudSyncSignatureRef.current = '';
       lastWorkspaceSignaturesRef.current = {};
       lastWrittenTimestampsRef.current = {};
+      recentWrittenTimestampsRef.current = {};
+      touchedGradeSubjectsByClassRef.current = {};
       knownSyncedClassIdsRef.current = new Set();
       saveLightweightSession(null);
       setCurrentUserId(null);
@@ -2593,7 +2771,7 @@ export function useERaporStore() {
         reason
       );
     },
-    [pushToast]
+    [enqueueCloudWrite, pushToast]
   );
 
   const resetDemoData = useCallback(() => {
@@ -3284,6 +3462,7 @@ export function useERaporStore() {
       tpScores: Record<string, number>,
       deskripsiCustom?: string
     ) => {
+      markGradeSubjectTouched(classId, subjectId);
       setState((prev) => {
         const master = prev.masterCPTP.find((m) => m.subjectId === subjectId);
         const cls = prev.classes.find((c) => c.id === classId);
@@ -3321,10 +3500,12 @@ export function useERaporStore() {
           };
           nextGrades.push(created);
         }
-        return { ...prev, grades: nextGrades };
+        const nextState = { ...prev, grades: nextGrades };
+        latestStateRef.current = nextState;
+        return nextState;
       });
     },
-    []
+    [markGradeSubjectTouched]
   );
 
   const bulkFillTpScores = useCallback(
@@ -3335,6 +3516,7 @@ export function useERaporStore() {
       scoreValue: number,
       mode: 'empty-only' | 'all'
     ) => {
+      markGradeSubjectTouched(classId, subjectId);
       const clamped = Math.min(100, Math.max(0, Math.round(scoreValue)));
       let updatedCells = 0;
 
@@ -3399,7 +3581,9 @@ export function useERaporStore() {
           }
         }
 
-        return { ...prev, grades: nextGrades };
+        const nextState = { ...prev, grades: nextGrades };
+        latestStateRef.current = nextState;
+        return nextState;
       });
 
       if (updatedCells > 0) {
@@ -3414,7 +3598,7 @@ export function useERaporStore() {
         pushToast('info', 'Tidak ada kolom kosong yang perlu diisi');
       }
     },
-    [pushToast]
+    [markGradeSubjectTouched, pushToast]
   );
 
   const bulkImportGradesForSubject = useCallback(
@@ -3423,6 +3607,7 @@ export function useERaporStore() {
       classId: string,
       entries: { studentId: string; tpScores: Record<string, number> }[]
     ) => {
+      markGradeSubjectTouched(classId, subjectId);
       setState((prev) => {
         const master = prev.masterCPTP.find((m) => m.subjectId === subjectId);
         const cls = prev.classes.find((c) => c.id === classId);
@@ -3460,7 +3645,9 @@ export function useERaporStore() {
             });
           }
         }
-        return { ...prev, grades: nextGrades };
+        const nextState = { ...prev, grades: nextGrades };
+        latestStateRef.current = nextState;
+        return nextState;
       });
       pushToast(
         'success',
@@ -3468,22 +3655,117 @@ export function useERaporStore() {
         'Nilai Akhir dan Deskripsi Capaian Kompetensi otomatis dihitung ulang.'
       );
     },
-    [pushToast]
+    [markGradeSubjectTouched, pushToast]
+  );
+
+  /**
+   * Direct, immediate transactional cloud save for a Guru's draft grades so refreshing
+   * immediately after clicking "Simpan Draft" NEVER loses a single score.
+   */
+  const saveSubjectGradesDraftToCloud = useCallback(
+    async (subjectId: string, classId: string): Promise<boolean> => {
+      markGradeSubjectTouched(classId, subjectId);
+      const snapshot = latestStateRef.current;
+      const npsnKey = normalizeNpsnKey(snapshot.school.npsn);
+      const cls = snapshot.classes.find((c) => c.id === classId);
+      if (cls?.isLockedByAdmin) {
+        pushToast('warning', 'Nilai kelas terkunci oleh Admin');
+        return false;
+      }
+
+      if (DEMO_SEED_NPSNS.has(npsnKey)) {
+        pushToast(
+          'info',
+          'Draft tersimpan di sesi demo lokal',
+          'Daftarkan sekolah resmi agar seluruh nilai tersimpan permanen di server cloud lintas perangkat.'
+        );
+        return true;
+      }
+
+      if (!isOnline) {
+        pushToast(
+          'warning',
+          'Perangkat sedang Offline',
+          'Nilai akan tersimpan ke server cloud otomatis saat koneksi internet kembali tersambung.'
+        );
+        return false;
+      }
+
+      setCloudSyncStatus('saving');
+      const result = await enqueueCloudWrite(async () => {
+        const freshState = latestStateRef.current;
+        const localClassGrades = freshState.grades.filter((g) => g.classId === classId);
+        const touchedSet = new Set(touchedGradeSubjectsByClassRef.current[classId] ?? []);
+        touchedSet.add(subjectId);
+
+        const res = await saveClassGradesSafeToCloud({
+          npsn: npsnKey,
+          classId,
+          localClassGrades,
+          touchedSubjectIds: touchedSet,
+          onBeforeWrite: recordSelfWrite,
+        });
+
+        if (res.ok) {
+          if (res.updatedAt) {
+            recordSelfWrite(res.docKey, res.updatedAt);
+          }
+          if (res.mergedSignature) {
+            lastWorkspaceSignaturesRef.current[res.docKey] = res.mergedSignature;
+          }
+          if (res.mergedItems) {
+            const committed = res.mergedItems;
+            setState((prev) => {
+              if (normalizeNpsnKey(prev.school.npsn) !== npsnKey) return prev;
+              const nextGrades = [
+                ...prev.grades.filter((g) => g.classId !== classId),
+                ...committed,
+              ];
+              const nextState = { ...prev, grades: nextGrades };
+              latestStateRef.current = nextState;
+              return nextState;
+            });
+          }
+        }
+        return res;
+      });
+
+      if (!result.ok) {
+        setCloudSyncStatus('error');
+        pushToast(
+          'error',
+          'Gagal Menyimpan Draft ke Server Cloud',
+          result.error || 'Periksa koneksi internet Anda lalu klik Simpan Draft kembali.'
+        );
+        return false;
+      }
+
+      setCloudSyncStatus('saved');
+      pushToast(
+        'success',
+        'Draft nilai tersimpan permanen ke Server Cloud',
+        'Aman saat halaman dimuat ulang (refresh). Klik "Kirim / Sinkron ke Wali Kelas" bila seluruh nilai siswa sudah lengkap.'
+      );
+      return true;
+    },
+    [enqueueCloudWrite, isOnline, markGradeSubjectTouched, pushToast, recordSelfWrite]
   );
 
   const syncSubjectGradesToWali = useCallback(
-    async (subjectId: string, classId: string) => {
+    async (subjectId: string, classId: string): Promise<boolean> => {
+      markGradeSubjectTouched(classId, subjectId);
       const now = new Date().toISOString();
-      const cls = state.classes.find((c) => c.id === classId);
+      const snapshot = latestStateRef.current;
+      const cls = snapshot.classes.find((c) => c.id === classId);
       if (cls?.isLockedByAdmin) {
         pushToast('warning', 'Nilai kelas terkunci oleh Admin');
-        return;
+        return false;
       }
-      const subj = state.subjects.find((s) => s.id === subjectId);
+      const subj = snapshot.subjects.find((s) => s.id === subjectId);
       const classStudentIds = new Set(
-        state.students.filter((s) => s.classId === classId).map((s) => s.id)
+        snapshot.students.filter((s) => s.classId === classId).map((s) => s.id)
       );
-      const targetGrades = state.grades.filter(
+      const targetGrades = snapshot.grades.filter(
         (g) => g.subjectId === subjectId && g.classId === classId && classStudentIds.has(g.studentId)
       );
       const digest = await computeSha256Hex(
@@ -3520,16 +3802,30 @@ export function useERaporStore() {
         pushToast(
           'warning',
           'Offline: Nilai masuk Antrean Kirim',
-          `${subj?.nama ?? 'Mapel'} Kelas ${cls?.nama ?? ''} tersimpan aman di perangkat dan otomatis terkirim ke Wali Kelas saat Online.`
+          `${subj?.nama ?? 'Mapel'} Kelas ${cls?.nama ?? ''} tersimpan di antrean dan akan dikirim ke Wali Kelas saat Online.`
         );
-        return;
+        return false;
       }
+
+      // Compute the synced grades synchronously BEFORE setState so React 18 batching
+      // can NEVER pass a stale or empty array into the Firestore transaction
+      const preSyncState = latestStateRef.current;
+      const stuIdsNow = new Set(
+        preSyncState.students.filter((s) => s.classId === classId).map((s) => s.id)
+      );
+      const syncedClassGradesSnapshot: StudentSubjectGrade[] = preSyncState.grades
+        .filter((g) => g.classId === classId)
+        .map((g) =>
+          g.subjectId === subjectId && stuIdsNow.has(g.studentId)
+            ? { ...g, syncedToWali: true, syncedAt: now, updatedAt: now }
+            : g
+        );
 
       setState((prev) => {
         const stuIds = new Set(prev.students.filter((s) => s.classId === classId).map((s) => s.id));
         const nextGrades = prev.grades.map((g) => {
           if (g.subjectId === subjectId && g.classId === classId && stuIds.has(g.studentId)) {
-            return { ...g, syncedToWali: true, syncedAt: now };
+            return { ...g, syncedToWali: true, syncedAt: now, updatedAt: now };
           }
           return g;
         });
@@ -3548,20 +3844,107 @@ export function useERaporStore() {
           integritySha256: digest,
           verified: true,
         };
-        return {
+        const nextState = {
           ...prev,
           grades: nextGrades,
           syncQueue: nextQueue,
           syncLogs: [newLog, ...(prev.syncLogs ?? [])].slice(0, 60),
         };
+        latestStateRef.current = nextState;
+        return nextState;
       });
+
+      const npsnKey = normalizeNpsnKey(snapshot.school.npsn);
+      if (DEMO_SEED_NPSNS.has(npsnKey)) {
+        pushToast(
+          'success',
+          'Nilai berhasil dikirim ke Wali Kelas (Mode Demo)',
+          'Nilai akhir dan deskripsi capaian kompetensi telah tersinkron ke rapor kelas.'
+        );
+        return true;
+      }
+
+      // IMMEDIATE AWAITED TRANSACTIONAL CLOUD WRITE:
+      // Never wait for a debounce timer — commit atomically to Firestore BEFORE confirming!
+      setCloudSyncStatus('saving');
+      const saveResult = await enqueueCloudWrite(async () => {
+        // Merge any edits made while waiting in queue with our explicitly synced grades
+        const latestClassGrades = latestStateRef.current.grades.filter(
+          (g) => g.classId === classId
+        );
+        const freshClassGrades = mergeClassGradesNonDestructive({
+          serverItems: syncedClassGradesSnapshot,
+          localItems: latestClassGrades,
+          touchedSubjectIds: new Set([subjectId]),
+        });
+
+        const touchedSet = new Set(touchedGradeSubjectsByClassRef.current[classId] ?? []);
+        touchedSet.add(subjectId);
+
+        const res = await saveClassGradesSafeToCloud({
+          npsn: npsnKey,
+          classId,
+          localClassGrades: freshClassGrades,
+          touchedSubjectIds: touchedSet,
+          onBeforeWrite: recordSelfWrite,
+        });
+
+        if (res.ok) {
+          if (res.updatedAt) {
+            recordSelfWrite(res.docKey, res.updatedAt);
+          }
+          if (res.mergedSignature) {
+            lastWorkspaceSignaturesRef.current[res.docKey] = res.mergedSignature;
+          }
+          if (res.mergedItems) {
+            const committed = res.mergedItems;
+            setState((prev) => {
+              if (normalizeNpsnKey(prev.school.npsn) !== npsnKey) return prev;
+              const nextGrades = [
+                ...prev.grades.filter((g) => g.classId !== classId),
+                ...committed,
+              ];
+              const nextState = { ...prev, grades: nextGrades };
+              latestStateRef.current = nextState;
+              return nextState;
+            });
+          }
+        }
+        return res;
+      });
+
+      if (!saveResult.ok) {
+        setCloudSyncStatus('error');
+        pushToast(
+          'error',
+          'Gagal Mengirim Nilai ke Server Cloud',
+          saveResult.error ||
+            'Koneksi terputus saat menyimpan ke server. Jangan refresh dulu — klik "Kirim / Sinkron ke Wali Kelas" sekali lagi.'
+        );
+        return false;
+      }
+
+      // Ensure docKey signature is synchronized cleanly so debounce does not echo-write
+      const docKey = `grades__${toSafeClassDocId(classId)}`;
+      if (saveResult.mergedSignature) {
+        lastWorkspaceSignaturesRef.current[docKey] = saveResult.mergedSignature;
+      }
+      setCloudSyncStatus('saved');
       pushToast(
         'success',
-        'Nilai berhasil dikirim ke Wali Kelas',
-        'Nilai akhir dan deskripsi capaian kompetensi telah tersinkron ke rapor kelas.'
+        'Nilai berhasil dikirim & tersimpan ke Server Cloud',
+        `Nilai ${subj?.nama ?? 'Mapel'} Kelas ${cls?.nama ?? ''} sudah masuk ke Wali Kelas dan aman meski halaman dimuat ulang.`
       );
+      return true;
     },
-    [state.classes, state.subjects, state.students, state.grades, isOnline, currentUser, pushToast]
+    [
+      isOnline,
+      currentUser,
+      enqueueCloudWrite,
+      markGradeSubjectTouched,
+      recordSelfWrite,
+      pushToast,
+    ]
   );
 
   // 5. Wali Kelas: Save Ekskul, P5, Attendance, Notes, Promotion
@@ -6245,6 +6628,7 @@ export function useERaporStore() {
     upsertStudentGrade,
     bulkFillTpScores,
     bulkImportGradesForSubject,
+    saveSubjectGradesDraftToCloud,
     syncSubjectGradesToWali,
     updateWaliRecord,
     sendClassFinalToAdmin,

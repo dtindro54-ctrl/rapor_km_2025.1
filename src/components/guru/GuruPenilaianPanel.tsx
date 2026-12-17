@@ -10,6 +10,7 @@ import {
   Save,
   Wand2,
   AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import { ERaporStore } from '../../store/useERaporStore';
 import { getApplicableTPsForClass } from '../../utils/cptpAutomation';
@@ -27,7 +28,9 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
     upsertStudentGrade,
     bulkFillTpScores,
     bulkImportGradesForSubject,
+    saveSubjectGradesDraftToCloud,
     syncSubjectGradesToWali,
+    cloudSyncStatus,
     pushToast,
     onlineStatus,
   } = store;
@@ -51,6 +54,8 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
   // Quick Bulk Fill Assistant state
   const [quickTpId, setQuickTpId] = useState<string>('ALL');
   const [quickScore, setQuickScore] = useState<string>('85');
+  const [isSavingDraft, setIsSavingDraft] = useState<boolean>(false);
+  const [isSendingWali, setIsSendingWali] = useState<boolean>(false);
 
   const activePlotting =
     myPlottings.find((p) => p.id === selectedPlottingId) ?? myPlottings[0];
@@ -249,8 +254,18 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
     reader.readAsText(file);
   };
 
-  const handleSyncToWali = () => {
-    if (!activePlotting || isLocked) return;
+  const handleSaveDraftCloud = async () => {
+    if (!activePlotting || isLocked || isSavingDraft) return;
+    setIsSavingDraft(true);
+    try {
+      await saveSubjectGradesDraftToCloud(activePlotting.subjectId, activePlotting.classId);
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
+
+  const handleSyncToWali = async () => {
+    if (!activePlotting || isLocked || isSendingWali) return;
     if (incompleteStudents.length > 0) {
       pushToast(
         'warning',
@@ -262,7 +277,12 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
       );
       return;
     }
-    syncSubjectGradesToWali(activePlotting.subjectId, activePlotting.classId);
+    setIsSendingWali(true);
+    try {
+      await syncSubjectGradesToWali(activePlotting.subjectId, activePlotting.classId);
+    } finally {
+      setIsSendingWali(false);
+    }
   };
 
   if (!activePlotting) {
@@ -339,17 +359,23 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
 
           <button
             type="button"
-            disabled={syncBlocked}
-            onClick={handleSyncToWali}
+            disabled={syncBlocked || isSendingWali}
+            onClick={() => void handleSyncToWali()}
             title={
               incompleteStudents.length > 0
                 ? 'Lengkapi seluruh nilai TP siswa terlebih dahulu'
-                : 'Kirim nilai akhir ke Wali Kelas'
+                : 'Simpan ke server & kirim nilai akhir ke Wali Kelas'
             }
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0d47a1] hover:bg-[#09367c] disabled:bg-slate-400 dark:disabled:bg-slate-700 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Send className="w-3.5 h-3.5" />
-            {onlineStatus.isOnline
+            {isSendingWali ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Send className="w-3.5 h-3.5" />
+            )}
+            {isSendingWali
+              ? 'Menyimpan & Mengirim...'
+              : onlineStatus.isOnline
               ? 'Kirim / Sinkron ke Wali Kelas'
               : 'Antrekan Kirim ke Wali (Offline)'}
           </button>
@@ -555,21 +581,32 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
               Rentang 0–100 · Kolom berwarna merah muda lembut menandakan nilai &lt; 70 (Perlu Bimbingan{belowThresholdCount > 0 ? ` · ${belowThresholdCount} entri` : ''})
             </p>
           </div>
-          <button
-            type="button"
-            disabled={isLocked}
-            onClick={() =>
-              pushToast(
-                'success',
-                'Draft nilai tersimpan otomatis',
-                'Klik "Kirim / Sinkron ke Wali Kelas" bila seluruh nilai siswa sudah lengkap.'
-              )
-            }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:border-[#0d47a1] disabled:opacity-50 rounded-md cursor-pointer self-start sm:self-auto"
-          >
-            <Save className="w-3.5 h-3.5" />
-            Simpan Draft
-          </button>
+          <div className="flex items-center gap-2.5 self-start sm:self-auto">
+            {cloudSyncStatus === 'saving' && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0d47a1] dark:text-blue-400 whitespace-nowrap">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Menyimpan ke server...
+              </span>
+            )}
+            {cloudSyncStatus === 'error' && (
+              <span className="text-[11px] font-medium text-red-600 dark:text-red-400 whitespace-nowrap">
+                Gagal simpan — klik Simpan Draft
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={isLocked || isSavingDraft}
+              onClick={() => void handleSaveDraftCloud()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:border-[#0d47a1] disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
+            >
+              {isSavingDraft ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              {isSavingDraft ? 'Menyimpan...' : 'Simpan Draft'}
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">

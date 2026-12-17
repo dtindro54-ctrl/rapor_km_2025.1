@@ -7,6 +7,7 @@ import {
   getDocs,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
   where,
 } from 'firebase/firestore';
@@ -827,15 +828,264 @@ export function computeWorkspaceSignatures(npsn: string, state: ERaporState): Re
   return sigs;
 }
 
+function gradeRecordKey(g: StudentSubjectGrade): string {
+  return `${g.studentId}::${g.subjectId}::${g.classId}`;
+}
+
+function hasFilledTpScores(g: StudentSubjectGrade | undefined): boolean {
+  if (!g) return false;
+  if (
+    g.tpScores &&
+    Object.values(g.tpScores).some((v) => typeof v === 'number' && !Number.isNaN(v))
+  ) {
+    return true;
+  }
+  return typeof g.nilaiAkhir === 'number' && !Number.isNaN(g.nilaiAkhir) && g.nilaiAkhir > 0;
+}
+
+/**
+ * Non-destructive merge for StudentSubjectGrade items belonging to a class.
+ * Guarantees:
+ * 1. Existing grades on the server for untouched subjects are NEVER deleted or overwritten.
+ * 2. Grades already sent (`syncedToWali: true`) are NEVER downgraded back to `false` by a stale merge.
+ * 3. Filled grades are NEVER erased by an empty array or stale snapshot.
+ */
+export function mergeClassGradesNonDestructive(params: {
+  serverItems: StudentSubjectGrade[];
+  localItems: StudentSubjectGrade[];
+  touchedSubjectIds?: Set<string>;
+}): StudentSubjectGrade[] {
+  const { serverItems, localItems, touchedSubjectIds } = params;
+  const merged = new Map<string, StudentSubjectGrade>();
+
+  for (const sItem of serverItems ?? []) {
+    if (!sItem || !sItem.studentId || !sItem.subjectId || !sItem.classId) continue;
+    merged.set(gradeRecordKey(sItem), sItem);
+  }
+
+  for (const lItem of localItems ?? []) {
+    if (!lItem || !lItem.studentId || !lItem.subjectId || !lItem.classId) continue;
+    const key = gradeRecordKey(lItem);
+    const existing = merged.get(key);
+    const isTouched =
+      !touchedSubjectIds || touchedSubjectIds.size === 0 || touchedSubjectIds.has(lItem.subjectId);
+
+    if (!existing) {
+      // Never lose newly entered local grades
+      if (isTouched || hasFilledTpScores(lItem) || lItem.syncedToWali) {
+        merged.set(key, lItem);
+      }
+      continue;
+    }
+
+    if (!isTouched) {
+      // Untouched subject on this client: keep whichever record is fresher / synced, never clobber server
+      const serverTs = existing.updatedAt || existing.syncedAt || '';
+      const localTs = lItem.updatedAt || lItem.syncedAt || '';
+      if (localTs > serverTs && (hasFilledTpScores(lItem) || !hasFilledTpScores(existing))) {
+        merged.set(key, {
+          ...lItem,
+          syncedToWali: Boolean(existing.syncedToWali || lItem.syncedToWali),
+          syncedAt: lItem.syncedAt || existing.syncedAt,
+        });
+      }
+      continue;
+    }
+
+    // Actively edited subject on this client:
+    // Protect existing filled server grades from accidental empty overwrites, and preserve syncedToWali=true.
+    const localHasScores = hasFilledTpScores(lItem);
+    const serverHasScores = hasFilledTpScores(existing);
+    const serverTs = existing.updatedAt || existing.syncedAt || '';
+    const localTs = lItem.updatedAt || lItem.syncedAt || '';
+
+    if (serverHasScores && !localHasScores && localTs <= serverTs) {
+      // Stale empty local record must never wipe a filled server grade
+      continue;
+    }
+
+    if (localTs >= serverTs || (lItem.syncedToWali && !existing.syncedToWali)) {
+      merged.set(key, {
+        ...existing,
+        ...lItem,
+        syncedToWali: Boolean(existing.syncedToWali || lItem.syncedToWali),
+        syncedAt: lItem.syncedAt || existing.syncedAt,
+        updatedAt: localTs >= serverTs ? lItem.updatedAt : existing.updatedAt,
+      });
+    } else {
+      // Server record is strictly newer; preserve server scores while honoring syncedToWali if local synced
+      merged.set(key, {
+        ...existing,
+        syncedToWali: Boolean(existing.syncedToWali || lItem.syncedToWali),
+        syncedAt: existing.syncedAt || lItem.syncedAt,
+      });
+    }
+  }
+
+  return Array.from(merged.values()).slice(0, 2000);
+}
+
+/**
+ * Non-destructive merge for per-class Wali records (waliRecords, paudRecords, pklRecords)
+ * so concurrent Pembina Ekskul, Koordinator P5, and Wali Kelas edits never erase each other.
+ */
+function mergeClassWaliNonDestructive(
+  serverDoc: WorkspaceWaliDoc | null,
+  localPayload: WorkspaceWaliDoc
+): WorkspaceWaliDoc {
+  if (!serverDoc) return localPayload;
+
+  const waliMap = new Map<string, StudentWaliRecord>();
+  for (const w of serverDoc.waliRecords ?? []) {
+    if (w?.studentId) waliMap.set(w.studentId, w);
+  }
+  for (const w of localPayload.waliRecords ?? []) {
+    if (!w?.studentId) continue;
+    const prev = waliMap.get(w.studentId);
+    if (!prev) {
+      waliMap.set(w.studentId, w);
+    } else {
+      // Merge ekskul entries by ekskulId so Pembina Ekskul & Wali Kelas never erase each other's ekskul rows
+      const eksMap = new Map(prev.ekskul.map((e) => [e.ekskulId, e]));
+      for (const e of w.ekskul ?? []) {
+        eksMap.set(e.ekskulId, e);
+      }
+      waliMap.set(w.studentId, {
+        ...prev,
+        ...w,
+        ekskul: Array.from(eksMap.values()),
+      });
+    }
+  }
+
+  const paudMap = new Map<string, PaudNarasiRecord>();
+  for (const p of serverDoc.paudRecords ?? []) {
+    if (p?.studentId) paudMap.set(p.studentId, p);
+  }
+  for (const p of localPayload.paudRecords ?? []) {
+    if (p?.studentId) paudMap.set(p.studentId, p);
+  }
+
+  const pklMap = new Map<string, StudentPklRecord>();
+  for (const r of serverDoc.pklRecords ?? []) {
+    if (r?.studentId) pklMap.set(r.studentId, r);
+  }
+  for (const r of localPayload.pklRecords ?? []) {
+    if (r?.studentId) pklMap.set(r.studentId, r);
+  }
+
+  return {
+    ...localPayload,
+    waliRecords: Array.from(waliMap.values()).slice(0, 200),
+    paudRecords: Array.from(paudMap.values()).slice(0, 200),
+    pklRecords: Array.from(pklMap.values()).slice(0, 200),
+  };
+}
+
+/**
+ * Direct, immediate atomic transaction save for a single class's grades.
+ * Reads the latest server grades__<classId> inside a Firestore transaction, merges
+ * non-destructively (never deleting other teachers' grades or filled/sent grades),
+ * commits atomically, and returns the authoritative merged grades array.
+ */
+export async function saveClassGradesSafeToCloud(params: {
+  npsn: string;
+  classId: string;
+  localClassGrades: StudentSubjectGrade[];
+  touchedSubjectIds?: Set<string>;
+  onBeforeWrite?: (docKey: string, updatedAt: string) => void;
+}): Promise<{
+  ok: boolean;
+  docKey: string;
+  updatedAt?: string;
+  mergedItems?: StudentSubjectGrade[];
+  mergedSignature?: string;
+  error?: string;
+}> {
+  const npsnKey = normalizeNpsnKey(params.npsn);
+  const safeCid = toSafeClassDocId(params.classId);
+  const docKey = `grades__${safeCid}`;
+  const boundedClassId = params.classId.slice(0, 100);
+
+  if (DEMO_SEED_NPSNS.has(npsnKey)) {
+    const clean = stripUndefinedDeep(params.localClassGrades.slice(0, 2000));
+    return {
+      ok: true,
+      docKey,
+      mergedItems: clean,
+      mergedSignature: JSON.stringify(clean),
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const ref = doc(db, 'schoolProfiles', npsnKey, 'workspace', docKey);
+
+  try {
+    params.onBeforeWrite?.(docKey, nowIso);
+
+    const committedItems = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const serverItems: StudentSubjectGrade[] =
+        snap.exists() && Array.isArray((snap.data() as WorkspaceGradesDoc).items)
+          ? (snap.data() as WorkspaceGradesDoc).items
+          : [];
+
+      const merged = stripUndefinedDeep(
+        mergeClassGradesNonDestructive({
+          serverItems,
+          localItems: params.localClassGrades,
+          touchedSubjectIds: params.touchedSubjectIds,
+        })
+      );
+
+      const payload: WorkspaceGradesDoc = {
+        npsn: npsnKey,
+        docKey,
+        docType: 'grades',
+        classId: boundedClassId,
+        items: merged,
+        updatedAt: nowIso,
+      };
+
+      tx.set(ref, payload);
+      return merged;
+    });
+
+    return {
+      ok: true,
+      docKey,
+      updatedAt: nowIso,
+      mergedItems: committedItems,
+      mergedSignature: JSON.stringify(committedItems),
+    };
+  } catch (error) {
+    const failedPath = `schoolProfiles/${npsnKey}/workspace/${docKey}`;
+    try {
+      handleFirestoreError(error, OperationType.WRITE, failedPath);
+    } catch {
+      // Structured log emitted
+    }
+    const rawMsg = error instanceof Error ? error.message : 'Koneksi terputus';
+    return {
+      ok: false,
+      docKey,
+      error: `Gagal menyimpan nilai ke server cloud (${rawMsg}). Periksa koneksi internet Anda lalu coba simpan lagi.`,
+    };
+  }
+}
+
 /**
  * Persists only changed workspace slices (Admin Master, CP/TP, Students, Grades, Wali/P5/Ekskul,
  * Attendance/QR) directly to Firestore under /schoolProfiles/{npsn}/workspace/{docKey}.
+ * Uses atomic non-destructive Firestore transactions for `grades` and `wali` slices so concurrent
+ * Guru Mapel / Wali Kelas / Pembina Ekskul sessions NEVER overwrite each other's saved records.
  */
 export async function syncWorkspaceDeltasToCloud(params: {
   npsn: string;
   state: ERaporState;
   lastSignatures: Record<string, string>;
   previouslySyncedClassIds?: Set<string>;
+  touchedGradeSubjectsByClass?: Record<string, Set<string>>;
   onBeforeWrite?: (docKey: string, updatedAt: string) => void;
   forceAll?: boolean;
 }): Promise<{
@@ -843,6 +1093,7 @@ export async function syncWorkspaceDeltasToCloud(params: {
   writtenKeys: string[];
   writtenTimestamps: Record<string, string>;
   nextSignatures: Record<string, string>;
+  mergedGradesByClass: Record<string, StudentSubjectGrade[]>;
   error?: string;
 }> {
   const npsnKey = normalizeNpsnKey(params.npsn);
@@ -852,6 +1103,7 @@ export async function syncWorkspaceDeltasToCloud(params: {
       writtenKeys: [],
       writtenTimestamps: {},
       nextSignatures: params.lastSignatures,
+      mergedGradesByClass: {},
     };
   }
 
@@ -866,6 +1118,7 @@ export async function syncWorkspaceDeltasToCloud(params: {
       writtenKeys: [],
       writtenTimestamps: {},
       nextSignatures: params.lastSignatures,
+      mergedGradesByClass: {},
     };
   }
 
@@ -873,18 +1126,76 @@ export async function syncWorkspaceDeltasToCloud(params: {
   const nextSignatures: Record<string, string> = { ...params.lastSignatures };
   const writtenKeys: string[] = [];
   const writtenTimestamps: Record<string, string> = {};
+  const mergedGradesByClass: Record<string, StudentSubjectGrade[]> = {};
 
   try {
-    // Write in safe batches of 8 concurrent Firestore mutations
-    const BATCH_SIZE = 8;
+    // Write in safe batches of 6 concurrent Firestore mutations
+    const BATCH_SIZE = 6;
     for (let i = 0; i < dirtyEntries.length; i += BATCH_SIZE) {
       const batch = dirtyEntries.slice(i, i + BATCH_SIZE);
       await Promise.all(
         batch.map(async (entry) => {
+          const ref = doc(db, 'schoolProfiles', npsnKey, 'workspace', entry.docKey);
+          const payload = entry.buildPayload(nowIso);
+
+          if (payload.docType === 'grades') {
+            // Never wipe an existing grades doc with an empty array during background sync
+            const touchedSet = params.touchedGradeSubjectsByClass?.[payload.classId];
+            params.onBeforeWrite?.(entry.docKey, nowIso);
+            const committedItems = await runTransaction(db, async (tx) => {
+              const snap = await tx.get(ref);
+              const serverItems: StudentSubjectGrade[] =
+                snap.exists() && Array.isArray((snap.data() as WorkspaceGradesDoc).items)
+                  ? (snap.data() as WorkspaceGradesDoc).items
+                  : [];
+
+              const merged = stripUndefinedDeep(
+                mergeClassGradesNonDestructive({
+                  serverItems,
+                  localItems: payload.items,
+                  touchedSubjectIds: touchedSet,
+                })
+              );
+
+              tx.set(ref, {
+                ...payload,
+                items: merged,
+              });
+              return merged;
+            });
+
+            mergedGradesByClass[payload.classId] = committedItems;
+            nextSignatures[entry.docKey] = JSON.stringify(committedItems);
+            writtenKeys.push(entry.docKey);
+            writtenTimestamps[entry.docKey] = nowIso;
+            return;
+          }
+
+          if (payload.docType === 'wali') {
+            params.onBeforeWrite?.(entry.docKey, nowIso);
+            const committedWali = await runTransaction(db, async (tx) => {
+              const snap = await tx.get(ref);
+              const serverDoc = snap.exists() ? (snap.data() as WorkspaceWaliDoc) : null;
+              const mergedDoc = stripUndefinedDeep(
+                mergeClassWaliNonDestructive(serverDoc, payload)
+              );
+              tx.set(ref, mergedDoc);
+              return mergedDoc;
+            });
+
+            nextSignatures[entry.docKey] = JSON.stringify({
+              waliRecords: committedWali.waliRecords,
+              paudRecords: committedWali.paudRecords,
+              pklRecords: committedWali.pklRecords,
+            });
+            writtenKeys.push(entry.docKey);
+            writtenTimestamps[entry.docKey] = nowIso;
+            return;
+          }
+
           // Record timestamp synchronously BEFORE setDoc so onSnapshot never echoes our own write
           params.onBeforeWrite?.(entry.docKey, nowIso);
-          const payload = entry.buildPayload(nowIso);
-          await setDoc(doc(db, 'schoolProfiles', npsnKey, 'workspace', entry.docKey), payload);
+          await setDoc(ref, payload);
           nextSignatures[entry.docKey] = entry.signature;
           writtenKeys.push(entry.docKey);
           writtenTimestamps[entry.docKey] = nowIso;
@@ -892,7 +1203,7 @@ export async function syncWorkspaceDeltasToCloud(params: {
       );
     }
 
-    return { ok: true, writtenKeys, writtenTimestamps, nextSignatures };
+    return { ok: true, writtenKeys, writtenTimestamps, nextSignatures, mergedGradesByClass };
   } catch (error) {
     const failedPath = `schoolProfiles/${npsnKey}/workspace/${dirtyEntries[0]?.docKey ?? 'master'}`;
     try {
@@ -906,6 +1217,7 @@ export async function syncWorkspaceDeltasToCloud(params: {
       writtenKeys,
       writtenTimestamps,
       nextSignatures,
+      mergedGradesByClass,
       error: `Gagal menyimpan perubahan data ke server cloud (${rawMsg}). Periksa koneksi internet Anda.`,
     };
   }
@@ -1040,7 +1352,7 @@ export async function fetchFullCloudSchoolWorkspace(
 export function subscribeCloudSchoolWorkspace(params: {
   npsn: string;
   classIds: string[];
-  getLastWrittenTimestamp: (docKey: string) => string | undefined;
+  isOwnOrStaleWrite: (docKey: string, updatedAt: string) => boolean;
   onProfileUpdate: (profile: CloudSchoolProfileDoc) => void;
   onWorkspaceDocUpdate: (workspaceDoc: SchoolWorkspaceDoc) => void;
   onProfileDeleted?: () => void;
@@ -1078,7 +1390,7 @@ export function subscribeCloudSchoolWorkspace(params: {
           return;
         }
         const data = snap.data() as CloudSchoolProfileDoc;
-        if (data.updatedAt && data.updatedAt === params.getLastWrittenTimestamp('__profile__')) {
+        if (data.updatedAt && params.isOwnOrStaleWrite('__profile__', data.updatedAt)) {
           return;
         }
         params.onProfileUpdate(data);
@@ -1107,7 +1419,7 @@ export function subscribeCloudSchoolWorkspace(params: {
         (snap) => {
           if (!snap.exists() || snap.metadata.hasPendingWrites) return;
           const data = snap.data() as SchoolWorkspaceDoc;
-          if (data.updatedAt && data.updatedAt === params.getLastWrittenTimestamp(docKey)) {
+          if (data.updatedAt && params.isOwnOrStaleWrite(docKey, data.updatedAt)) {
             return;
           }
           params.onWorkspaceDocUpdate(data);

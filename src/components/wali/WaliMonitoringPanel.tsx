@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ClipboardCheck, Clock, Send, Lock, Printer, FileSpreadsheet } from 'lucide-react';
+import {
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Send,
+  Lock,
+  Printer,
+  FileSpreadsheet,
+  RefreshCw,
+} from 'lucide-react';
 import { ERaporStore, getAccessibleClassesForUser } from '../../store/useERaporStore';
 
 interface WaliMonitoringPanelProps {
@@ -13,7 +22,15 @@ export function WaliMonitoringPanel({
   onOpenLeger,
   onOpenPrintRapor,
 }: WaliMonitoringPanelProps) {
-  const { state, currentUser, activeSessionRole, sendClassFinalToAdmin, onlineStatus } = store;
+  const {
+    state,
+    currentUser,
+    activeSessionRole,
+    sendClassFinalToAdmin,
+    refreshFromCloud,
+    onlineStatus,
+  } = store;
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
   const nonPaudClasses = useMemo(
     () =>
@@ -129,6 +146,24 @@ export function WaliMonitoringPanel({
 
           <button
             type="button"
+            disabled={isRefreshing || !onlineStatus.isOnline}
+            onClick={async () => {
+              setIsRefreshing(true);
+              try {
+                await refreshFromCloud();
+              } finally {
+                setIsRefreshing(false);
+              }
+            }}
+            title="Tarik ulang nilai terbaru dari server cloud"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#1e293b] border border-slate-300 dark:border-slate-600 hover:border-[#0d47a1] dark:hover:border-blue-400 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            {isRefreshing ? 'Memuat...' : 'Segarkan Nilai'}
+          </button>
+
+          <button
+            type="button"
             onClick={() => onOpenLeger(selectedClassId)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#1e293b] border border-slate-300 dark:border-slate-600 hover:border-[#0d47a1] dark:hover:border-blue-400 rounded-md whitespace-nowrap cursor-pointer"
           >
@@ -230,7 +265,7 @@ export function WaliMonitoringPanel({
               Matriks Kelengkapan Nilai Siswa — Kelas {activeClass.nama}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Angka biru menandakan nilai sudah disinkronkan Guru Mapel. Label "Belum" menandakan nilai masih draft atau belum diisi guru.
+              Angka biru menandakan nilai sudah disinkronkan Guru Mapel. Angka kuning (Draft) berarti nilai sudah diisi guru tetapi belum diklik "Kirim ke Wali Kelas".
             </p>
           </div>
         </div>
@@ -285,6 +320,8 @@ export function WaliMonitoringPanel({
                           item.classId === selectedClassId
                       );
                       const isSynced = Boolean(g && g.syncedToWali);
+                      const hasDraftScore =
+                        Boolean(g && !g.syncedToWali && Object.keys(g.tpScores ?? {}).length > 0);
                       if (isSynced) doneCount++;
                       return (
                         <td key={s.id} className="py-2.5 px-2 text-center font-mono tabular-nums">
@@ -292,8 +329,15 @@ export function WaliMonitoringPanel({
                             <span className="font-semibold text-[#0d47a1] dark:text-blue-400">
                               {g!.nilaiAkhir}
                             </span>
+                          ) : hasDraftScore ? (
+                            <span
+                              className="text-amber-700 dark:text-amber-400 text-[11px] font-medium"
+                              title="Nilai sudah diinput Guru Mapel, menunggu Guru menekan tombol Kirim / Sinkron ke Wali Kelas"
+                            >
+                              {g!.nilaiAkhir} (Draft)
+                            </span>
                           ) : (
-                            <span className="text-amber-700 dark:text-amber-400 text-[11px]">
+                            <span className="text-slate-400 dark:text-slate-500 text-[11px]">
                               Belum
                             </span>
                           )}
