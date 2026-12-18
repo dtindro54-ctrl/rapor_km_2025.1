@@ -31,6 +31,7 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
     saveSubjectGradesDraftToCloud,
     syncSubjectGradesToWali,
     cloudSyncStatus,
+    unsavedGradeClassIds,
     pushToast,
     onlineStatus,
   } = store;
@@ -581,23 +582,31 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
               Rentang 0–100 · Kolom berwarna merah muda lembut menandakan nilai &lt; 70 (Perlu Bimbingan{belowThresholdCount > 0 ? ` · ${belowThresholdCount} entri` : ''})
             </p>
           </div>
-          <div className="flex items-center gap-2.5 self-start sm:self-auto">
-            {cloudSyncStatus === 'saving' && (
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+            {cloudSyncStatus === 'saving' ? (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0d47a1] dark:text-blue-400 whitespace-nowrap">
                 <Loader2 className="w-3 h-3 animate-spin" />
                 Menyimpan ke server...
               </span>
-            )}
-            {cloudSyncStatus === 'error' && (
+            ) : cloudSyncStatus === 'error' ? (
               <span className="text-[11px] font-medium text-red-600 dark:text-red-400 whitespace-nowrap">
-                Gagal simpan — klik Simpan Draft
+                Gagal simpan — klik Simpan Draft atau Unduh CSV
               </span>
-            )}
+            ) : activePlotting && unsavedGradeClassIds.includes(activePlotting.classId) ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                <Clock className="w-3 h-3" />
+                Belum disimpan ke server
+              </span>
+            ) : null}
             <button
               type="button"
               disabled={isLocked || isSavingDraft}
               onClick={() => void handleSaveDraftCloud()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:border-[#0d47a1] disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap disabled:opacity-50 transition-colors ${
+                activePlotting && unsavedGradeClassIds.includes(activePlotting.classId)
+                  ? 'text-amber-950 dark:text-amber-100 bg-amber-100 dark:bg-amber-900/60 border border-amber-400 dark:border-amber-600 hover:bg-amber-200 dark:hover:bg-amber-900'
+                  : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:border-[#0d47a1]'
+              }`}
             >
               {isSavingDraft ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />

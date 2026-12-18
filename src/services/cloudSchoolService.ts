@@ -211,7 +211,15 @@ export function isFirestoreQuotaError(err: unknown): boolean {
 
 export function formatCloudErrorMessage(err: unknown, fallbackAction: string): string {
   if (isFirestoreQuotaError(err)) {
-    return 'Kuota baca/tulis harian database server cloud sedang penuh. Data nilai & sekolah Anda 100% aman di server (tidak ada yang terhapus). Kuota gratis otomatis reset setiap hari pukul 14:00 WIB, atau Admin dapat upgrade kuota di Firebase Console.';
+    const msgLower = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+    const isWriteQuota = msgLower.includes('write');
+    const isReadQuota = msgLower.includes('read');
+    const quotaKind = isWriteQuota
+      ? 'Kuota tulis/simpan harian'
+      : isReadQuota
+      ? 'Kuota baca harian'
+      : 'Kuota baca/tulis harian';
+    return `${quotaKind} database server cloud sedang penuh. Data nilai & sekolah yang sudah masuk 100% aman di server. Kuota gratis otomatis reset setiap hari pukul 15:00 WIB. Jangan refresh dulu — gunakan tombol Unduh CSV atau Pusat Sinkronisasi (Ekspor Paket) untuk menyimpan nilai sementara dan kirim ke Admin/Wali Kelas agar tetap bisa cetak rapor.`;
   }
   const rawMsg = err instanceof Error ? err.message : 'Koneksi terputus';
   return `${fallbackAction} (${rawMsg}). Periksa koneksi internet Anda lalu coba kembali.`;
@@ -1016,7 +1024,15 @@ export function mergeClassGradesNonDestructive(params: {
     }
   }
 
-  return Array.from(merged.values()).slice(0, 2000);
+  return Array.from(merged.values())
+    .slice(0, 2000)
+    .map((item) => {
+      if (item.deskripsiCustom !== undefined && item.deskripsiCustom.trim() === '') {
+        const { deskripsiCustom: _unused, ...rest } = item;
+        return rest;
+      }
+      return item;
+    });
 }
 
 /**
@@ -1180,6 +1196,7 @@ export async function syncWorkspaceDeltasToCloud(params: {
   previouslySyncedClassIds?: Set<string>;
   allowedClassIds?: Set<string>;
   touchedGradeSubjectsByClass?: Record<string, Set<string>>;
+  excludeDocTypes?: ('master' | 'cptp' | 'students' | 'grades' | 'wali' | 'attendance')[];
   onBeforeWrite?: (docKey: string, updatedAt: string) => void;
   forceAll?: boolean;
 }): Promise<{
@@ -1207,8 +1224,22 @@ export async function syncWorkspaceDeltasToCloud(params: {
     params.previouslySyncedClassIds,
     params.allowedClassIds
   );
+  const excludedTypes = new Set(params.excludeDocTypes ?? []);
+  const isExcludedKey = (docKey: string) => {
+    if (excludedTypes.size === 0) return false;
+    if (docKey === 'master') return excludedTypes.has('master');
+    if (docKey === 'cptp') return excludedTypes.has('cptp');
+    if (docKey.startsWith('students__')) return excludedTypes.has('students');
+    if (docKey.startsWith('grades__')) return excludedTypes.has('grades');
+    if (docKey.startsWith('wali__')) return excludedTypes.has('wali');
+    if (docKey.startsWith('attendance__')) return excludedTypes.has('attendance');
+    return false;
+  };
+
   const dirtyEntries = Object.values(slices).filter(
-    (entry) => params.forceAll || params.lastSignatures[entry.docKey] !== entry.signature
+    (entry) =>
+      !isExcludedKey(entry.docKey) &&
+      (params.forceAll || params.lastSignatures[entry.docKey] !== entry.signature)
   );
 
   if (dirtyEntries.length === 0) {
