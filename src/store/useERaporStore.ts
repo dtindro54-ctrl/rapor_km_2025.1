@@ -185,6 +185,142 @@ function saveLightweightSession(session: LightweightAuthSession | null): void {
   }
 }
 
+const UNSAVED_GRADE_DRAFT_PREFIX = 'erapor_unsaved_grades_v1::';
+
+interface UnsavedGradeDraftVault {
+  updatedAt: string;
+  byClass: Record<
+    string,
+    {
+      touchedSubjectIds: string[];
+      grades: StudentSubjectGrade[];
+    }
+  >;
+}
+
+function getUnsavedGradeDraftKey(npsn: string, userId: string): string {
+  return `${UNSAVED_GRADE_DRAFT_PREFIX}${normalizeNpsnKey(npsn)}::${userId}`;
+}
+
+function loadUnsavedGradeDraftVault(npsn: string, userId: string): UnsavedGradeDraftVault | null {
+  try {
+    if (!npsn || !userId || DEMO_SEED_NPSNS.has(normalizeNpsnKey(npsn))) return null;
+    const raw = localStorage.getItem(getUnsavedGradeDraftKey(npsn, userId));
+    if (!raw) return null;
+    const parsed = safeJsonParse<UnsavedGradeDraftVault>(raw);
+    if (!parsed || typeof parsed.byClass !== 'object' || !parsed.byClass) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveUnsavedGradeDraftForClass(
+  npsn: string,
+  userId: string | null,
+  classId: string,
+  touchedSubjectIds: Set<string>,
+  allGrades: StudentSubjectGrade[]
+): void {
+  try {
+    const cleanNpsn = normalizeNpsnKey(npsn);
+    if (!userId || !classId || !cleanNpsn || DEMO_SEED_NPSNS.has(cleanNpsn)) return;
+    if (touchedSubjectIds.size === 0) return;
+
+    const relevantGrades = allGrades.filter(
+      (g) => g.classId === classId && touchedSubjectIds.has(g.subjectId)
+    );
+    const existing = loadUnsavedGradeDraftVault(cleanNpsn, userId) ?? {
+      updatedAt: new Date().toISOString(),
+      byClass: {},
+    };
+    existing.updatedAt = new Date().toISOString();
+    existing.byClass[classId] = {
+      touchedSubjectIds: Array.from(touchedSubjectIds),
+      grades: relevantGrades,
+    };
+    localStorage.setItem(getUnsavedGradeDraftKey(cleanNpsn, userId), JSON.stringify(existing));
+  } catch {
+    // Ignore quota or storage restriction errors cleanly
+  }
+}
+
+function clearUnsavedGradeDraftForClass(
+  npsn: string,
+  userId: string | null,
+  classId: string
+): void {
+  try {
+    const cleanNpsn = normalizeNpsnKey(npsn);
+    if (!userId || !classId || !cleanNpsn || DEMO_SEED_NPSNS.has(cleanNpsn)) return;
+    const existing = loadUnsavedGradeDraftVault(cleanNpsn, userId);
+    if (!existing || !existing.byClass[classId]) return;
+    delete existing.byClass[classId];
+    if (Object.keys(existing.byClass).length === 0) {
+      localStorage.removeItem(getUnsavedGradeDraftKey(cleanNpsn, userId));
+    } else {
+      existing.updatedAt = new Date().toISOString();
+      localStorage.setItem(getUnsavedGradeDraftKey(cleanNpsn, userId), JSON.stringify(existing));
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
+function mergeUnsavedGradeDraftsIntoState(
+  npsn: string,
+  userId: string,
+  hydrated: ERaporState
+): {
+  state: ERaporState;
+  recoveredClassIds: string[];
+  recoveredSubjectsByClass: Record<string, Set<string>>;
+} {
+  const vault = loadUnsavedGradeDraftVault(npsn, userId);
+  if (!vault) {
+    return { state: hydrated, recoveredClassIds: [], recoveredSubjectsByClass: {} };
+  }
+
+  let nextGrades = hydrated.grades;
+  const recoveredClassIds: string[] = [];
+  const recoveredSubjectsByClass: Record<string, Set<string>> = {};
+
+  for (const [classId, entry] of Object.entries(vault.byClass)) {
+    if (!entry || !Array.isArray(entry.grades) || entry.grades.length === 0) continue;
+    const cls = hydrated.classes.find((c) => c.id === classId);
+    if (cls?.isLockedByAdmin) continue;
+
+    const touchedSet = new Set(entry.touchedSubjectIds ?? []);
+    if (touchedSet.size === 0) {
+      for (const g of entry.grades) {
+        if (g.subjectId) touchedSet.add(g.subjectId);
+      }
+    }
+    if (touchedSet.size === 0) continue;
+
+    const serverClassGrades = nextGrades.filter((g) => g.classId === classId);
+    const mergedClassGrades = mergeClassGradesNonDestructive({
+      serverItems: serverClassGrades,
+      localItems: entry.grades,
+      touchedSubjectIds: touchedSet,
+    });
+
+    nextGrades = [...nextGrades.filter((g) => g.classId !== classId), ...mergedClassGrades];
+    recoveredClassIds.push(classId);
+    recoveredSubjectsByClass[classId] = touchedSet;
+  }
+
+  if (recoveredClassIds.length === 0) {
+    return { state: hydrated, recoveredClassIds: [], recoveredSubjectsByClass: {} };
+  }
+
+  return {
+    state: { ...hydrated, grades: nextGrades },
+    recoveredClassIds,
+    recoveredSubjectsByClass,
+  };
+}
+
 function inferJenjangFromSchoolName(namaSekolah: string): Jenjang {
   const upper = (namaSekolah || '').toUpperCase();
   if (/\b(PAUD|TK|RA|KB|SPS|TPA)\b/.test(upper)) return 'PAUD';
@@ -707,9 +843,29 @@ export function useERaporStore() {
       const allowedSet = scopedIds !== null ? new Set(scopedIds) : undefined;
 
       primeCloudSignatures(savedSession.npsn, hydratedState, allowedSet);
-      setState(hydratedState);
+
+      // Non-destructively restore any unsaved local grade drafts (zero Firestore reads/writes)
+      // so refreshing or mobile app switching NEVER loses typed scores!
+      const recovered = mergeUnsavedGradeDraftsIntoState(
+        savedSession.npsn,
+        matchedUser.id,
+        hydratedState
+      );
+      if (recovered.recoveredClassIds.length > 0) {
+        for (const [cid, subSet] of Object.entries(recovered.recoveredSubjectsByClass)) {
+          touchedGradeSubjectsByClassRef.current[cid] = subSet;
+        }
+        setUnsavedGradeClassIds(recovered.recoveredClassIds);
+        pushToast(
+          'info',
+          'Draft nilai yang belum tersimpan dipulihkan otomatis',
+          'Nilai yang baru Anda ketik tetap aman saat refresh. Klik "Simpan Draft" atau "Kirim ke Wali Kelas" untuk menyimpan ke server.'
+        );
+      }
+
+      setState(recovered.state);
       setCurrentUserId(matchedUser.id);
-      const authRoles = getUserAuthorizedRoles(matchedUser, hydratedState);
+      const authRoles = getUserAuthorizedRoles(matchedUser, recovered.state);
       const validRole =
         savedSession.role && authRoles.includes(savedSession.role)
           ? savedSession.role
@@ -1214,7 +1370,16 @@ export function useERaporStore() {
     });
     const allowedSet = scopedIds !== null ? new Set(scopedIds) : undefined;
     primeCloudSignatures(npsnKey, hydrated, allowedSet);
-    setState(hydrated);
+
+    const recovered = mergeUnsavedGradeDraftsIntoState(npsnKey, activeUser.id, hydrated);
+    if (recovered.recoveredClassIds.length > 0) {
+      for (const [cid, subSet] of Object.entries(recovered.recoveredSubjectsByClass)) {
+        touchedGradeSubjectsByClassRef.current[cid] = subSet;
+      }
+      setUnsavedGradeClassIds(recovered.recoveredClassIds);
+    }
+
+    setState(recovered.state);
     setCloudSyncStatus('saved');
     pushToast('success', 'Data Disegarkan dari Server Cloud', hydrated.school.namaSekolah);
     return true;
@@ -1618,8 +1783,21 @@ export function useERaporStore() {
         // Prime cloud signatures so hydrated state does not echo-write back
         primeCloudSignatures(targetNpsnKey, nextState, allowedSet);
 
+        // Restore any unsaved local grade drafts for this user on this device non-destructively
+        const recovered = mergeUnsavedGradeDraftsIntoState(
+          targetNpsnKey,
+          resolvedUser.id,
+          nextState
+        );
+        if (recovered.recoveredClassIds.length > 0) {
+          for (const [cid, subSet] of Object.entries(recovered.recoveredSubjectsByClass)) {
+            touchedGradeSubjectsByClassRef.current[cid] = subSet;
+          }
+          setUnsavedGradeClassIds(recovered.recoveredClassIds);
+        }
+
         // Commit hydrated Full-Cloud school state & remove all dummy artifacts
-        setState(nextState);
+        setState(recovered.state);
         setFailedPinAttempts(0);
         setPinLockUntil(0);
         setCurrentUserId(resolvedUser.id);
@@ -2871,8 +3049,9 @@ export function useERaporStore() {
         for (const [cid, set] of Object.entries(touchedGradeSubjectsByClassRef.current)) {
           touchedCopy[cid] = new Set(set);
         }
+        const activeUserIdOnLogout = currentUserId;
         void enqueueCloudWrite(async () => {
-          await syncWorkspaceDeltasToCloud({
+          const flushRes = await syncWorkspaceDeltasToCloud({
             npsn: npsnKey,
             state: snapshotState,
             lastSignatures: prevSigs,
@@ -2880,6 +3059,11 @@ export function useERaporStore() {
             allowedClassIds: prevAllowedClassIds,
             touchedGradeSubjectsByClass: touchedCopy,
           });
+          if (flushRes.ok && activeUserIdOnLogout) {
+            for (const cid of Object.keys(touchedCopy)) {
+              clearUnsavedGradeDraftForClass(npsnKey, activeUserIdOnLogout, cid);
+            }
+          }
         });
       }
 
@@ -2903,7 +3087,7 @@ export function useERaporStore() {
         reason
       );
     },
-    [enqueueCloudWrite, pushToast]
+    [currentUserId, enqueueCloudWrite, pushToast]
   );
 
   const resetDemoData = useCallback(() => {
@@ -3634,10 +3818,18 @@ export function useERaporStore() {
         }
         const nextState = { ...prev, grades: nextGrades };
         latestStateRef.current = nextState;
+        const touchedSet = touchedGradeSubjectsByClassRef.current[classId] ?? new Set([subjectId]);
+        saveUnsavedGradeDraftForClass(
+          nextState.school.npsn,
+          currentUserId,
+          classId,
+          touchedSet,
+          nextGrades
+        );
         return nextState;
       });
     },
-    [markGradeSubjectTouched]
+    [currentUserId, markGradeSubjectTouched]
   );
 
   const bulkFillTpScores = useCallback(
@@ -3715,6 +3907,14 @@ export function useERaporStore() {
 
         const nextState = { ...prev, grades: nextGrades };
         latestStateRef.current = nextState;
+        const touchedSet = touchedGradeSubjectsByClassRef.current[classId] ?? new Set([subjectId]);
+        saveUnsavedGradeDraftForClass(
+          nextState.school.npsn,
+          currentUserId,
+          classId,
+          touchedSet,
+          nextGrades
+        );
         return nextState;
       });
 
@@ -3730,7 +3930,7 @@ export function useERaporStore() {
         pushToast('info', 'Tidak ada kolom kosong yang perlu diisi');
       }
     },
-    [markGradeSubjectTouched, pushToast]
+    [currentUserId, markGradeSubjectTouched, pushToast]
   );
 
   const bulkImportGradesForSubject = useCallback(
@@ -3779,6 +3979,14 @@ export function useERaporStore() {
         }
         const nextState = { ...prev, grades: nextGrades };
         latestStateRef.current = nextState;
+        const touchedSet = touchedGradeSubjectsByClassRef.current[classId] ?? new Set([subjectId]);
+        saveUnsavedGradeDraftForClass(
+          nextState.school.npsn,
+          currentUserId,
+          classId,
+          touchedSet,
+          nextGrades
+        );
         return nextState;
       });
       pushToast(
@@ -3787,7 +3995,7 @@ export function useERaporStore() {
         'Nilai Akhir dan Deskripsi Capaian Kompetensi otomatis dihitung ulang.'
       );
     },
-    [markGradeSubjectTouched, pushToast]
+    [currentUserId, markGradeSubjectTouched, pushToast]
   );
 
   /**
@@ -3872,6 +4080,7 @@ export function useERaporStore() {
         return false;
       }
 
+      clearUnsavedGradeDraftForClass(npsnKey, currentUserId, classId);
       setUnsavedGradeClassIds((prev) => prev.filter((id) => id !== classId));
       setCloudSyncStatus('saved');
       pushToast(
@@ -3881,7 +4090,7 @@ export function useERaporStore() {
       );
       return true;
     },
-    [enqueueCloudWrite, isOnline, markGradeSubjectTouched, pushToast, recordSelfWrite]
+    [currentUserId, enqueueCloudWrite, isOnline, markGradeSubjectTouched, pushToast, recordSelfWrite]
   );
 
   const syncSubjectGradesToWali = useCallback(
@@ -4062,6 +4271,7 @@ export function useERaporStore() {
       if (saveResult.mergedSignature) {
         lastWorkspaceSignaturesRef.current[docKey] = saveResult.mergedSignature;
       }
+      clearUnsavedGradeDraftForClass(npsnKey, currentUserId, classId);
       setUnsavedGradeClassIds((prev) => prev.filter((id) => id !== classId));
       setCloudSyncStatus('saved');
       pushToast(
@@ -4074,6 +4284,7 @@ export function useERaporStore() {
     [
       isOnline,
       currentUser,
+      currentUserId,
       enqueueCloudWrite,
       markGradeSubjectTouched,
       recordSelfWrite,
