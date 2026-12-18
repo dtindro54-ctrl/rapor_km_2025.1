@@ -75,6 +75,7 @@ import { buildDefaultMasterCPTPForJenjang } from '../utils/jenjangCptpCatalog';
 import {
   checkSchoolExistsInCloud,
   checkUsernameAvailabilityInCloud,
+  CLOUD_FIRESTORE_PAUSED,
   CloudSchoolProfileDoc,
   computeWorkspaceSignatures,
   DEMO_SEED_NPSNS,
@@ -122,6 +123,64 @@ const LEGACY_SCHOOL_STORAGE_PREFIX = 'erapor_km_2025_1_school_';
 const LEGACY_AUTH_STORAGE_KEY = 'erapor_km_2025_1_auth_v1';
 const LEGACY_AUTH_ROLE_STORAGE_KEY = 'erapor_km_2025_1_auth_role_v1';
 const LIGHTWEIGHT_SESSION_KEY = 'erapor_km_2025_1_session_v2';
+const LOCAL_OFFLINE_WORKSPACE_KEY = 'erapor_offline_workspace_v1';
+
+function loadOfflineWorkspace(): ERaporState | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_OFFLINE_WORKSPACE_KEY);
+    if (!raw) return null;
+    const parsed = safeJsonParse<ERaporState>(raw);
+    if (
+      !parsed ||
+      !parsed.school ||
+      !Array.isArray(parsed.users) ||
+      !Array.isArray(parsed.classes) ||
+      !Array.isArray(parsed.students)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveOfflineWorkspace(nextState: ERaporState): void {
+  try {
+    localStorage.setItem(LOCAL_OFFLINE_WORKSPACE_KEY, JSON.stringify(nextState));
+    return;
+  } catch {
+    // Fallback 1: trim syncLogs & syncQueue to stay within 5MB localStorage quota
+  }
+  try {
+    const trimmedLogs: ERaporState = {
+      ...nextState,
+      syncLogs: [],
+      syncQueue: [],
+    };
+    localStorage.setItem(LOCAL_OFFLINE_WORKSPACE_KEY, JSON.stringify(trimmedLogs));
+    return;
+  } catch {
+    // Fallback 2: omit oversized Base64 logos only in localStorage persistence so students & grades stay 100% safe
+  }
+  try {
+    const compactState: ERaporState = {
+      ...nextState,
+      school: {
+        ...nextState.school,
+        logoKiri:
+          (nextState.school.logoKiri ?? '').length > 150_000 ? '' : nextState.school.logoKiri,
+        logoKanan:
+          (nextState.school.logoKanan ?? '').length > 150_000 ? '' : nextState.school.logoKanan,
+      },
+      syncLogs: [],
+      syncQueue: [],
+    };
+    localStorage.setItem(LOCAL_OFFLINE_WORKSPACE_KEY, JSON.stringify(compactState));
+  } catch {
+    // Ignore storage quota restrictions cleanly
+  }
+}
 
 interface LightweightAuthSession {
   userId: string;
@@ -484,6 +543,9 @@ async function hashPersonalUserPin(userId: string, pin: string): Promise<string>
 }
 
 function loadInitialState(): ERaporState {
+  if (CLOUD_FIRESTORE_PAUSED) {
+    return loadOfflineWorkspace() ?? createInitialSeedState();
+  }
   // Full-Cloud Architecture: never load school master/grades from localStorage.
   // In-memory baseline starts fresh; authenticated real schools hydrate 100% from Firestore server.
   return createInitialSeedState();
@@ -648,13 +710,22 @@ export function useERaporStore() {
   const [state, setState] = useState<ERaporState>(() => loadInitialState());
   const [currentUserId, setCurrentUserId] = useState<string | null>(() => {
     const s = initialSessionRef.current;
-    return s && s.isDemo ? s.userId : null;
+    if (!s) return null;
+    if (CLOUD_FIRESTORE_PAUSED) {
+      return s.userId;
+    }
+    return s.isDemo ? s.userId : null;
   });
   const [activeSessionRole, setActiveSessionRole] = useState<UserRole | null>(() => {
     const s = initialSessionRef.current;
-    return s && s.isDemo ? s.role : null;
+    if (!s) return null;
+    if (CLOUD_FIRESTORE_PAUSED) {
+      return s.role;
+    }
+    return s.isDemo ? s.role : null;
   });
   const [isHydratingCloud, setIsHydratingCloud] = useState<boolean>(() => {
+    if (CLOUD_FIRESTORE_PAUSED) return false;
     const s = initialSessionRef.current;
     return Boolean(s && !s.isDemo && !DEMO_SEED_NPSNS.has(s.npsn));
   });
@@ -773,8 +844,21 @@ export function useERaporStore() {
     purgeLegacyLocalStorageData();
   }, []);
 
+  // Persist entire local workspace cleanly while Firestore is paused so refresh NEVER loses any data
+  useEffect(() => {
+    if (!CLOUD_FIRESTORE_PAUSED) return;
+    const timer = window.setTimeout(() => {
+      saveOfflineWorkspace(latestStateRef.current);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+
   // Startup Full-Cloud Session Hydration: pull 100% of school data live from Firestore server
   useEffect(() => {
+    if (CLOUD_FIRESTORE_PAUSED) {
+      setIsHydratingCloud(false);
+      return;
+    }
     const savedSession = initialSessionRef.current;
     if (!savedSession || savedSession.isDemo || DEMO_SEED_NPSNS.has(savedSession.npsn)) {
       setIsHydratingCloud(false);
@@ -1832,7 +1916,8 @@ export function useERaporStore() {
       // 2. FALLBACK ONLY FOR BUILT-IN OFFLINE DEMO ACCOUNTS OR TRUE OFFLINE MODE
       // =========================================================================
       const isCurrentDemoWorkspace = DEMO_SEED_NPSNS.has(normalizeNpsnKey(state.school.npsn));
-      const canUseLocalFallback = Boolean(cloudRes.networkError) || isCurrentDemoWorkspace;
+      const canUseLocalFallback =
+        CLOUD_FIRESTORE_PAUSED || Boolean(cloudRes.networkError) || isCurrentDemoWorkspace;
 
       if (!canUseLocalFallback) {
         return {
@@ -1859,9 +1944,85 @@ export function useERaporStore() {
       });
 
       if (!found) {
+        if (CLOUD_FIRESTORE_PAUSED && isCurrentDemoWorkspace) {
+          const npsnMatch = cleanIdNoSpaces.match(/(\d{7,8})/);
+          const inferredNpsn =
+            (npsnMatch ? npsnMatch[1] : normalizeNpsnKey(cleanIdNoSpaces)) || 'LOKAL001';
+          const effectiveOfflineRole: UserRole = targetRole ?? 'ADMIN';
+          const freshWorkspace = buildJenjangWorkspaceData({
+            jenjang: 'SD',
+            namaSekolah: `Sekolah Mode Lokal (NPSN ${inferredNpsn})`,
+            npsn: inferredNpsn,
+            kotaKabupaten: 'Indonesia',
+            namaAdmin: identifier.trim(),
+          });
+          const localUserId = freshWorkspace.adminUserId;
+          const trimmedPin = passwordOrPin.trim();
+          const localPinHash =
+            trimmedPin.length >= 4
+              ? await hashPersonalUserPin(localUserId, trimmedPin)
+              : undefined;
+          const localUser: UserAccount = {
+            ...freshWorkspace.users[0],
+            id: localUserId,
+            username: cleanIdNoSpaces,
+            nama: identifier.trim(),
+            role: effectiveOfflineRole,
+            jabatan:
+              effectiveOfflineRole === 'ADMIN'
+                ? 'Admin / Operator (Mode Lokal)'
+                : effectiveOfflineRole === 'WALI_KELAS'
+                ? 'Wali Kelas (Mode Lokal)'
+                : 'Guru Mapel (Mode Lokal)',
+            pinHash: localPinHash,
+          };
+          const baseSeed = createInitialSeedState();
+          const localState: ERaporState = {
+            ...baseSeed,
+            school: {
+              ...baseSeed.school,
+              ...freshWorkspace.schoolPatch,
+              npsn: inferredNpsn,
+              logoKiri: '',
+              logoKanan: '',
+            },
+            users: [localUser],
+            classes: [],
+            students: [],
+            masterCPTP: freshWorkspace.masterCPTP,
+            plottings: [],
+            ekskulPlottings: [],
+            grades: [],
+            waliRecords: [],
+            paudRecords: [],
+            pklRecords: [],
+            dailyAttendances: [],
+            qrAttendanceSessions: [],
+            security: {
+              ...DEFAULT_SECURITY_CONFIG,
+              hideDemoQuickSwitch: true,
+            },
+          };
+          saveOfflineWorkspace(localState);
+          setState(localState);
+          setFailedPinAttempts(0);
+          setPinLockUntil(0);
+          setCurrentUserId(localUser.id);
+          setActiveSessionRole(effectiveOfflineRole);
+          setCloudSyncStatus('saved');
+          pushToast(
+            'success',
+            `Masuk Mode Lokal (${cleanIdNoSpaces})`,
+            'Firestore sedang OFF. Jika sudah punya file Backup JSON sekolah, buka menu Backup & Restore untuk memuat seluruh data siswa & nilai Anda.'
+          );
+          return { ok: true };
+        }
+
         return {
           ok: false,
-          error: cloudRes.networkError
+          error: CLOUD_FIRESTORE_PAUSED
+            ? `Akun "${identifier.trim()}" tidak ditemukan pada data lokal sekolah (${state.school.namaSekolah}). Periksa username GTK atau klik "Pulihkan Backup JSON & Langsung Masuk" untuk memuat file sekolah lain.`
+            : cloudRes.networkError
             ? 'Koneksi server terganggu dan akun tidak ditemukan pada cache perangkat ini.'
             : 'Akun tidak ditemukan di database server. Pastikan sekolah sudah terdaftar atau gunakan menu Daftar Sekolah Baru.',
         };
@@ -3067,6 +3228,22 @@ export function useERaporStore() {
         });
       }
 
+      if (CLOUD_FIRESTORE_PAUSED) {
+        saveOfflineWorkspace(snapshotState);
+        touchedGradeSubjectsByClassRef.current = {};
+        setUnsavedGradeClassIds([]);
+        saveLightweightSession(null);
+        setCurrentUserId(null);
+        setActiveSessionRole(null);
+        setCloudSyncStatus('saved');
+        pushToast(
+          'info',
+          reason ? 'Sesi berakhir otomatis' : 'Berhasil keluar (data lokal tetap tersimpan di perangkat)',
+          reason
+        );
+        return;
+      }
+
       cloudReadyNpsnRef.current = null;
       allowedSyncedClassIdsRef.current = undefined;
       lastCloudSyncSignatureRef.current = '';
@@ -4013,6 +4190,19 @@ export function useERaporStore() {
         return false;
       }
 
+      if (CLOUD_FIRESTORE_PAUSED) {
+        saveOfflineWorkspace(snapshot);
+        clearUnsavedGradeDraftForClass(npsnKey, currentUserId, classId);
+        setUnsavedGradeClassIds((prev) => prev.filter((id) => id !== classId));
+        setCloudSyncStatus('saved');
+        pushToast(
+          'success',
+          'Draft nilai tersimpan di perangkat (Mode Lokal)',
+          'Aman saat halaman di-refresh. Gunakan Unduh CSV atau Backup JSON untuk cadangan/kirim ke Admin & Wali Kelas.'
+        );
+        return true;
+      }
+
       if (DEMO_SEED_NPSNS.has(npsnKey)) {
         pushToast(
           'info',
@@ -4197,6 +4387,19 @@ export function useERaporStore() {
       });
 
       const npsnKey = normalizeNpsnKey(snapshot.school.npsn);
+      if (CLOUD_FIRESTORE_PAUSED) {
+        saveOfflineWorkspace(latestStateRef.current);
+        clearUnsavedGradeDraftForClass(npsnKey, currentUserId, classId);
+        setUnsavedGradeClassIds((prev) => prev.filter((id) => id !== classId));
+        setCloudSyncStatus('saved');
+        pushToast(
+          'success',
+          'Nilai tersimpan & masuk ke Wali Kelas (Mode Lokal)',
+          'Tersimpan aman di perangkat (tidak hilang saat refresh). Gunakan Unduh CSV / Ekspor Paket jika perlu dikirim ke perangkat lain.'
+        );
+        return true;
+      }
+
       if (DEMO_SEED_NPSNS.has(npsnKey)) {
         pushToast(
           'success',
@@ -4471,10 +4674,20 @@ export function useERaporStore() {
     async (rawText: string) => {
       if (!requireAdmin()) return;
       try {
-        const parsed = safeJsonParse<{
-          integritySha256?: string;
-          data?: ERaporState;
-        } & Partial<ERaporState>>(rawText);
+        const cleanedText = rawText.replace(/^\uFEFF/, '').trim();
+        const firstBrace = cleanedText.indexOf('{');
+        const lastBrace = cleanedText.lastIndexOf('}');
+        const candidateJson =
+          firstBrace >= 0 && lastBrace > firstBrace
+            ? cleanedText.slice(firstBrace, lastBrace + 1)
+            : cleanedText;
+
+        const parsed = safeJsonParse<
+          {
+            integritySha256?: string;
+            data?: ERaporState;
+          } & Partial<ERaporState>
+        >(candidateJson);
 
         const hasWrapper = Boolean(parsed && parsed.data && typeof parsed.data === 'object');
         const restored = (hasWrapper ? parsed.data : parsed) as ERaporState;
@@ -4490,31 +4703,53 @@ export function useERaporStore() {
           pushToast(
             'error',
             'Format file backup JSON tidak valid',
-            'Pastikan file berasal dari fitur Backup Data e-Rapor.'
+            'Pastikan isi file adalah teks Backup JSON yang diunduh dari e-Rapor (diawali tanda { dan memuat data sekolah, siswa, kelas, & GTK).'
           );
           return;
         }
 
-        // Verifikasi checksum integritas SHA-256 jika tersedia pada file cadangan
-        if (hasWrapper && typeof parsed.integritySha256 === 'string' && parsed.integritySha256) {
+        // Verifikasi checksum integritas SHA-256 (non-blocking pada Mode Lokal jika file pernah dibuka/disimpan ulang oleh WPS/HP)
+        if (
+          !CLOUD_FIRESTORE_PAUSED &&
+          hasWrapper &&
+          typeof parsed.integritySha256 === 'string' &&
+          parsed.integritySha256
+        ) {
           const computed = await computeSha256Hex(JSON.stringify(restored));
           if (computed !== parsed.integritySha256) {
             pushToast(
-              'error',
-              'Checksum integritas SHA-256 tidak cocok',
-              'File backup kemungkinan telah diubah atau rusak. Pemulihan dibatalkan demi keamanan data.'
+              'warning',
+              'Checksum SHA-256 berbeda — tetap memulihkan data tervalidasi',
+              'File kemungkinan pernah dibuka/disimpan ulang di aplikasi editor (mis. WPS). Struktur data tetap valid dan dipulihkan.'
             );
-            return;
           }
         }
 
+        const restoredNpsn = normalizeNpsnKey(restored.school.npsn);
         const activeRealNpsn = normalizeNpsnKey(state.school.npsn);
-        const preservedNpsn = !DEMO_SEED_NPSNS.has(activeRealNpsn)
+        const preservedNpsn = CLOUD_FIRESTORE_PAUSED
+          ? restoredNpsn || activeRealNpsn
+          : !DEMO_SEED_NPSNS.has(activeRealNpsn)
           ? activeRealNpsn
-          : normalizeNpsnKey(restored.school.npsn);
+          : restoredNpsn;
+
+        const safeUsers: UserAccount[] =
+          restored.users.length > 0
+            ? restored.users
+            : [
+                {
+                  id: `usr-admin-${preservedNpsn || 'lokal'}`,
+                  username: `admin_${preservedNpsn || 'sekolah'}`,
+                  nama: 'Administrator Sekolah',
+                  nip: '-',
+                  role: 'ADMIN',
+                  jabatan: `Admin / Operator ${restored.school.namaSekolah}`,
+                },
+              ];
 
         const normalizedRestored: ERaporState = {
           ...restored,
+          users: safeUsers,
           school: {
             ...restored.school,
             npsn: preservedNpsn,
@@ -4541,6 +4776,23 @@ export function useERaporStore() {
         latestStateRef.current = normalizedRestored;
         setState(normalizedRestored);
 
+        if (CLOUD_FIRESTORE_PAUSED) {
+          const matchedCurrentUser = safeUsers.find((u) => u.id === currentUserId);
+          const nextActiveUser =
+            matchedCurrentUser ?? safeUsers.find((u) => u.role === 'ADMIN') ?? safeUsers[0];
+          if (nextActiveUser && nextActiveUser.id !== currentUserId) {
+            setCurrentUserId(nextActiveUser.id);
+            setActiveSessionRole(nextActiveUser.role);
+          }
+          saveOfflineWorkspace(normalizedRestored);
+          pushToast(
+            'success',
+            `Backup ${normalizedRestored.school.namaSekolah} berhasil dipulihkan`,
+            `${normalizedRestored.students.length} siswa & ${normalizedRestored.grades.length} data nilai tersimpan di perangkat (aman saat refresh) dan siap cetak rapor.`
+          );
+          return;
+        }
+
         if (!DEMO_SEED_NPSNS.has(preservedNpsn) && cloudReadyNpsnRef.current === preservedNpsn) {
           void enqueueCloudWrite(async () => {
             const res = await syncWorkspaceDeltasToCloud({
@@ -4566,10 +4818,120 @@ export function useERaporStore() {
           `Satuan pendidikan: ${normalizedRestored.school.namaSekolah}`
         );
       } catch {
-        pushToast('error', 'Gagal membaca file JSON', 'File rusak atau bukan format JSON yang valid.');
+        pushToast(
+          'error',
+          'Gagal membaca file JSON',
+          'Pastikan yang dipilih adalah file Backup JSON asli (.json), bukan tautan halaman web atau file rusak.'
+        );
       }
     },
-    [requireAdmin, state.school.npsn, enqueueCloudWrite, recordSelfWrite, pushToast]
+    [requireAdmin, state.school.npsn, currentUserId, enqueueCloudWrite, recordSelfWrite, pushToast]
+  );
+
+  // Pulihkan file Backup JSON langsung dari halaman Login (Mode Lokal Sementara) dan langsung masuk sebagai Admin
+  const restoreBackupAndEnterOffline = useCallback(
+    async (rawText: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const cleanedText = rawText.replace(/^\uFEFF/, '').trim();
+        const firstBrace = cleanedText.indexOf('{');
+        const lastBrace = cleanedText.lastIndexOf('}');
+        const candidateJson =
+          firstBrace >= 0 && lastBrace > firstBrace
+            ? cleanedText.slice(firstBrace, lastBrace + 1)
+            : cleanedText;
+
+        const parsed = safeJsonParse<
+          {
+            integritySha256?: string;
+            data?: ERaporState;
+          } & Partial<ERaporState>
+        >(candidateJson);
+
+        const hasWrapper = Boolean(parsed && parsed.data && typeof parsed.data === 'object');
+        const restored = (hasWrapper ? parsed.data : parsed) as ERaporState;
+
+        if (
+          !restored ||
+          !restored.school ||
+          typeof restored.school.namaSekolah !== 'string' ||
+          !Array.isArray(restored.students) ||
+          !Array.isArray(restored.classes) ||
+          !Array.isArray(restored.users)
+        ) {
+          const msg =
+            'Format file Backup JSON tidak valid. Pastikan file adalah hasil Unduh Backup (.json) dari e-Rapor.';
+          pushToast('error', 'Format Backup JSON tidak valid', msg);
+          return { ok: false, error: msg };
+        }
+
+        const npsnKey = normalizeNpsnKey(restored.school.npsn);
+        const safeUsers: UserAccount[] =
+          restored.users.length > 0
+            ? restored.users
+            : [
+                {
+                  id: `usr-admin-${npsnKey || 'lokal'}`,
+                  username: `admin_${npsnKey || 'sekolah'}`,
+                  nama: 'Administrator Sekolah',
+                  nip: '-',
+                  role: 'ADMIN',
+                  jabatan: `Admin / Operator ${restored.school.namaSekolah}`,
+                },
+              ];
+
+        const normalizedRestored: ERaporState = {
+          ...restored,
+          users: safeUsers,
+          school: {
+            ...restored.school,
+            npsn: npsnKey,
+            logoKiri: isSafeImageDataUrl(restored.school.logoKiri) ? restored.school.logoKiri : '',
+            logoKanan: isSafeImageDataUrl(restored.school.logoKanan) ? restored.school.logoKanan : '',
+            signatureMode: restored.school.signatureMode ?? 'QR_DIGITAL',
+          },
+          dailyAttendances: Array.isArray(restored.dailyAttendances) ? restored.dailyAttendances : [],
+          qrAttendanceSessions: Array.isArray(restored.qrAttendanceSessions)
+            ? restored.qrAttendanceSessions
+            : [],
+          ekskulPlottings: Array.isArray(restored.ekskulPlottings) ? restored.ekskulPlottings : [],
+          security: {
+            ...DEFAULT_SECURITY_CONFIG,
+            ...(restored.security ?? {}),
+          },
+          syncQueue: Array.isArray(restored.syncQueue) ? restored.syncQueue : [],
+          syncLogs: Array.isArray(restored.syncLogs) ? restored.syncLogs : [],
+        };
+
+        const primaryAdmin =
+          safeUsers.find((u) => u.role === 'ADMIN') ?? safeUsers[0];
+
+        latestStateRef.current = normalizedRestored;
+        saveOfflineWorkspace(normalizedRestored);
+        setState(normalizedRestored);
+        setCurrentUserId(primaryAdmin.id);
+        setActiveSessionRole(primaryAdmin.role);
+        setCloudSyncStatus('saved');
+        saveLightweightSession({
+          userId: primaryAdmin.id,
+          npsn: npsnKey,
+          role: primaryAdmin.role,
+          isDemo: DEMO_SEED_NPSNS.has(npsnKey),
+        });
+
+        pushToast(
+          'success',
+          `Backup ${normalizedRestored.school.namaSekolah} berhasil dipulihkan`,
+          `${normalizedRestored.students.length} siswa & ${normalizedRestored.grades.length} data nilai siap digunakan (Mode Lokal aman saat refresh).`
+        );
+        return { ok: true };
+      } catch {
+        const msg =
+          'Gagal membaca teks JSON. Pastikan file diunduh sebagai file .json asli (bukan tautan WPS) atau tempel seluruh isi teks JSON-nya.';
+        pushToast('error', 'Gagal membuka Backup JSON', msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [pushToast]
   );
 
   // 9. Admin: Impor Massal Dapodik Siswa (Auto-Grouping Rombel + SMA Peminatan / SMK Konsentrasi)
@@ -7068,6 +7430,7 @@ export function useERaporStore() {
     updatePaudRecord,
     exportBackupJSON,
     restoreBackupJSON,
+    restoreBackupAndEnterOffline,
     importDapodikStudents,
     importDapodikGTK,
     assignWaliKelas,

@@ -19,6 +19,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Info,
+  Upload,
 } from 'lucide-react';
 import {
   ERaporStore,
@@ -29,7 +30,7 @@ import { LicenseManager } from '../hooks/useLicenseManager';
 import { Jenjang, UserRole } from '../types/erapor';
 import { PWAInstallButton } from './common/PWAInstallButton';
 import { LICENSE_BRANDING } from '../utils/licenseConfig';
-import { DEMO_SEED_NPSNS } from '../services/cloudSchoolService';
+import { CLOUD_FIRESTORE_PAUSED, DEMO_SEED_NPSNS } from '../services/cloudSchoolService';
 import { normalizeNpsnKey } from '../utils/licenseConfig';
 
 interface LoginScreenProps {
@@ -70,6 +71,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
     state,
     loginSingleDoor,
     registerSchoolAndAdmin,
+    restoreBackupAndEnterOffline,
     resetDemoData,
     onlineStatus,
   } = store;
@@ -85,6 +87,8 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [showDemoAccounts, setShowDemoAccounts] = useState<boolean>(false);
+  const [showPasteJson, setShowPasteJson] = useState<boolean>(false);
+  const [pastedJsonText, setPastedJsonText] = useState<string>('');
 
   // Registration Form State — Daftar Sekolah Baru
   const [regJenjang, setRegJenjang] = useState<Jenjang>('SMA');
@@ -194,6 +198,24 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
       return;
     }
     // registerSchoolAndAdmin already persisted profile, workspace, and schoolLicenses/{npsn} atomically before setting currentUserId
+  };
+
+  const handleRestoreOfflineJsonFile = (file: File | null) => {
+    if (!file) return;
+    setLoginError('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      void (async () => {
+        setSubmitting(true);
+        const res = await restoreBackupAndEnterOffline(text);
+        setSubmitting(false);
+        if (!res.ok && res.error) {
+          setLoginError(res.error);
+        }
+      })();
+    };
+    reader.readAsText(file);
   };
 
   return (
@@ -320,9 +342,9 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
       </header>
 
       {/* Kemendikdasmen Institutional Portal Workspace */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left: Informasi Satuan Pendidikan & Panduan Masuk (AdminLTE Box) */}
-        <section className="lg:col-span-5 flex flex-col">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Left (Desktop) / Second (Mobile): Informasi Satuan Pendidikan & Panduan Masuk */}
+        <section className="order-2 lg:order-1 lg:col-span-5 flex flex-col">
           <div className="flex-1 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 border-t-4 border-t-[#0b5ed7] rounded-md overflow-hidden flex flex-col">
             {/* School / Portal Identity Block */}
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 flex items-center gap-3.5">
@@ -427,17 +449,19 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                 </div>
               ) : isDemoPlaceholderSchool ? (
                 <div className="mt-auto space-y-3">
-                  <div className="p-3.5 rounded border border-blue-200/80 dark:border-blue-900 bg-[#e7f1ff]/60 dark:bg-blue-950/30 space-y-1">
-                    <div className="flex items-center gap-2 text-[#084298] dark:text-blue-300">
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
-                      <span className="text-xs font-semibold">
-                        Autentikasi Server Permanen (Lintas Perangkat)
-                      </span>
+                  {!CLOUD_FIRESTORE_PAUSED && (
+                    <div className="p-3.5 rounded border border-blue-200/80 dark:border-blue-900 bg-[#e7f1ff]/60 dark:bg-blue-950/30 space-y-1">
+                      <div className="flex items-center gap-2 text-[#084298] dark:text-blue-300">
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        <span className="text-xs font-semibold">
+                          Autentikasi Server Permanen (Lintas Perangkat)
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                        Masukkan Username (mis. <span className="font-mono font-semibold">admin_NPSN</span>), NIP, atau Email serta Password/PIN sekolah Anda untuk memuat profil &amp; lisensi langsung dari server.
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                      Masukkan Username (mis. <span className="font-mono font-semibold">admin_NPSN</span>), NIP, atau Email serta Password/PIN sekolah Anda untuk memuat profil &amp; lisensi langsung dari server.
-                    </p>
-                  </div>
+                  )}
 
                   <div>
                     <button
@@ -547,8 +571,8 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
           </div>
         </section>
 
-        {/* Right: Primary Kemendikdasmen Login / Register Card */}
-        <section className="lg:col-span-7 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-md overflow-hidden flex flex-col">
+        {/* Right (Desktop) / First (Mobile): Primary Kemendikdasmen Login / Register Card */}
+        <section className="order-1 lg:order-2 lg:col-span-7 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-md overflow-hidden flex flex-col">
           {/* Official Kemendikdasmen Blue Card Header */}
           <div className="bg-[#084298] dark:bg-slate-900 text-white px-6 py-4 flex items-center justify-between gap-3 border-b border-[#06357a] dark:border-slate-800">
             <div className="flex items-center gap-3 min-w-0">
@@ -616,7 +640,73 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
               </div>
 
               {/* Login Form */}
-              <form onSubmit={handleLoginSubmit} className="p-6 space-y-5 flex-1 flex flex-col">
+              <form onSubmit={handleLoginSubmit} className="p-5 sm:p-6 space-y-4 sm:space-y-5 flex-1 flex flex-col">
+                {CLOUD_FIRESTORE_PAUSED && (
+                  <div className="p-3.5 rounded border border-emerald-300 dark:border-emerald-700 bg-emerald-50/90 dark:bg-emerald-950/40 space-y-2">
+                    <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span className="text-xs font-bold">
+                        Mode Lokal Aktif (Firestore Di-OFF-kan Sementara)
+                      </span>
+                    </div>
+                    <p className="text-xs text-emerald-900/90 dark:text-emerald-200/90 leading-relaxed">
+                      Punya file <strong>Backup JSON</strong>? Langsung unggah di tombol hijau di bawah agar seluruh data siswa &amp; nilai langsung terbuka, atau langsung ketik Username &amp; PIN Anda untuk masuk ruang kerja lokal.
+                    </p>
+                    <label className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5" />
+                      Pulihkan Backup JSON &amp; Langsung Masuk
+                      <input
+                        type="file"
+                        className="hidden"
+                        onChange={(e) => {
+                          handleRestoreOfflineJsonFile(e.target.files?.[0] ?? null);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowPasteJson((v) => !v)}
+                        className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 underline cursor-pointer"
+                      >
+                        {showPasteJson
+                          ? 'Tutup kotak tempel teks JSON'
+                          : 'File .json tidak bisa dipilih di HP / dibuka di WPS? Klik di sini untuk tempel teks JSON'}
+                      </button>
+                      {showPasteJson && (
+                        <div className="mt-2 space-y-2">
+                          <textarea
+                            rows={4}
+                            value={pastedJsonText}
+                            onChange={(e) => setPastedJsonText(e.target.value)}
+                            placeholder='Buka file Backup di WPS/HP → Pilih Semua → Salin → Tempel di sini (diawali tanda "{")...'
+                            className="w-full p-2 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-emerald-300 dark:border-emerald-700 rounded focus:outline-none focus:border-emerald-600"
+                          />
+                          <button
+                            type="button"
+                            disabled={submitting || !pastedJsonText.trim()}
+                            onClick={() => {
+                              setLoginError('');
+                              void (async () => {
+                                setSubmitting(true);
+                                const res = await restoreBackupAndEnterOffline(pastedJsonText);
+                                setSubmitting(false);
+                                if (!res.ok && res.error) {
+                                  setLoginError(res.error);
+                                }
+                              })();
+                            }}
+                            className="w-full py-2 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded cursor-pointer"
+                          >
+                            Pulihkan dari Teks JSON &amp; Masuk
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div className="pb-3 border-b border-slate-100 dark:border-slate-800">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Ruang Kerja {activeTabMeta.label}
@@ -732,7 +822,9 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                 >
                   <LogIn className="w-4 h-4" />
                   {submitting
-                    ? 'Memverifikasi Akun ke Server...'
+                    ? CLOUD_FIRESTORE_PAUSED
+                      ? 'Membuka Ruang Kerja Lokal...'
+                      : 'Memverifikasi Akun ke Server...'
                     : `Masuk sebagai ${activeTabMeta.label}`}
                 </button>
 

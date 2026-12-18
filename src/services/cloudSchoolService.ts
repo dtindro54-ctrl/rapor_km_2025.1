@@ -11,7 +11,8 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { CLOUD_FIRESTORE_PAUSED, db, handleFirestoreError, OperationType } from '../firebase';
+export { CLOUD_FIRESTORE_PAUSED };
 import {
   ClassRoom,
   DailyAttendanceSheet,
@@ -445,6 +446,7 @@ function sanitizeUsersForCloud(users: UserAccount[]): UserAccount[] {
 export async function checkSchoolExistsInCloud(
   targetNpsn: string
 ): Promise<{ exists: boolean; namaSekolah?: string; networkError?: boolean }> {
+  if (CLOUD_FIRESTORE_PAUSED) return { exists: false };
   const npsnKey = normalizeNpsnKey(targetNpsn);
   if (DEMO_SEED_NPSNS.has(npsnKey)) return { exists: false };
   try {
@@ -468,6 +470,7 @@ export async function ensureSchoolLicenseDemoInCloud(
   npsn: string,
   namaSekolah: string
 ): Promise<{ ok: boolean; error?: string }> {
+  if (CLOUD_FIRESTORE_PAUSED) return { ok: true };
   const npsnKey = normalizeNpsnKey(npsn);
   if (DEMO_SEED_NPSNS.has(npsnKey)) return { ok: true };
   const cleanName = (namaSekolah || '').trim().slice(0, 200) || `Sekolah NPSN ${npsnKey}`;
@@ -524,6 +527,7 @@ export async function checkUsernameAvailabilityInCloud(
   username: string,
   targetNpsn: string
 ): Promise<{ available: boolean; ownerNpsn?: string }> {
+  if (CLOUD_FIRESTORE_PAUSED) return { available: true };
   const npsnKey = normalizeNpsnKey(targetNpsn);
   const lookupKey = await computeAccountLookupKey(username);
   try {
@@ -552,6 +556,9 @@ export async function syncSchoolAndAccountsToCloud(params: {
   onBeforeWrite?: (docKey: string, updatedAt: string) => void;
   force?: boolean;
 }): Promise<{ ok: boolean; updatedAt?: string; error?: string }> {
+  if (CLOUD_FIRESTORE_PAUSED) {
+    return { ok: true, updatedAt: new Date().toISOString() };
+  }
   const npsnKey = normalizeNpsnKey(params.school.npsn);
   if (!params.force && DEMO_SEED_NPSNS.has(npsnKey)) {
     return { ok: true };
@@ -1117,7 +1124,7 @@ export async function saveClassGradesSafeToCloud(params: {
   const docKey = `grades__${safeCid}`;
   const boundedClassId = (params.classId || 'default').slice(0, 100);
 
-  if (DEMO_SEED_NPSNS.has(npsnKey)) {
+  if (CLOUD_FIRESTORE_PAUSED || DEMO_SEED_NPSNS.has(npsnKey)) {
     const clean = stripUndefinedDeep(params.localClassGrades.slice(0, 2000));
     return {
       ok: true,
@@ -1208,7 +1215,7 @@ export async function syncWorkspaceDeltasToCloud(params: {
   error?: string;
 }> {
   const npsnKey = normalizeNpsnKey(params.npsn);
-  if (!params.forceAll && DEMO_SEED_NPSNS.has(npsnKey)) {
+  if (CLOUD_FIRESTORE_PAUSED || (!params.forceAll && DEMO_SEED_NPSNS.has(npsnKey))) {
     return {
       ok: true,
       writtenKeys: [],
@@ -1405,7 +1412,7 @@ export async function fetchFullCloudSchoolWorkspace(
   }
 ): Promise<FullCloudSchoolWorkspaceResult & { loadedClassIds?: string[] }> {
   const npsnKey = normalizeNpsnKey(npsn);
-  if (DEMO_SEED_NPSNS.has(npsnKey)) {
+  if (CLOUD_FIRESTORE_PAUSED || DEMO_SEED_NPSNS.has(npsnKey)) {
     return { ok: true, found: false, hasMasterDoc: false, hasCptpDoc: false };
   }
 
@@ -1576,7 +1583,7 @@ export function subscribeCloudSchoolWorkspace(params: {
   onError?: (message: string) => void;
 }): () => void {
   const npsnKey = normalizeNpsnKey(params.npsn);
-  if (DEMO_SEED_NPSNS.has(npsnKey)) {
+  if (CLOUD_FIRESTORE_PAUSED || DEMO_SEED_NPSNS.has(npsnKey)) {
     return () => {};
   }
 
@@ -1663,6 +1670,9 @@ export function subscribeCloudSchoolWorkspace(params: {
 export async function lookupCloudAccountForLogin(
   rawIdentifier: string
 ): Promise<CloudLoginLookupResult> {
+  if (CLOUD_FIRESTORE_PAUSED) {
+    return { found: false };
+  }
   const cleanId = normalizeIdentifier(rawIdentifier);
   if (!cleanId) {
     return { found: false };
@@ -1778,6 +1788,7 @@ export async function lookupCloudAccountForLogin(
 export async function fetchCloudSchoolProfile(
   npsn: string
 ): Promise<CloudSchoolProfileDoc | null> {
+  if (CLOUD_FIRESTORE_PAUSED) return null;
   const npsnKey = normalizeNpsnKey(npsn);
   if (DEMO_SEED_NPSNS.has(npsnKey)) return null;
   try {
@@ -1797,6 +1808,7 @@ export async function ensureSchoolCloudAccountFromLicense(
   npsn: string,
   namaSekolah: string
 ): Promise<void> {
+  if (CLOUD_FIRESTORE_PAUSED) return;
   const npsnKey = normalizeNpsnKey(npsn);
   if (DEMO_SEED_NPSNS.has(npsnKey)) return;
   try {

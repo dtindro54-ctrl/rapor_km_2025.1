@@ -4,7 +4,7 @@
 
 export const MAX_LOGO_SIZE_BYTES = 1.5 * 1024 * 1024; // 1.5 MB
 export const MAX_CSV_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
-export const MAX_JSON_BACKUP_BYTES = 15 * 1024 * 1024; // 15 MB
+export const MAX_JSON_BACKUP_BYTES = 25 * 1024 * 1024; // 25 MB
 
 export const ALLOWED_LOGO_MIME_TYPES = new Set([
   'image/png',
@@ -15,10 +15,12 @@ export const ALLOWED_LOGO_MIME_TYPES = new Set([
 const FORBIDDEN_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
- * JSON.parse aman terhadap Prototype Pollution dengan menyaring kunci berbahaya.
+ * JSON.parse aman terhadap Prototype Pollution dengan menyaring kunci berbahaya
+ * serta otomatis membersihkan UTF-8 BOM / spasi sisa dari Android atau WPS Office.
  */
 export function safeJsonParse<T>(raw: string): T {
-  return JSON.parse(raw, (key, value) => {
+  const cleaned = raw.replace(/^\uFEFF/, '').trim();
+  return JSON.parse(cleaned, (key, value) => {
     if (FORBIDDEN_JSON_KEYS.has(key)) {
       return undefined;
     }
@@ -177,13 +179,23 @@ export function validateBackupFile(file: File): { valid: boolean; error?: string
   if (file.size > MAX_JSON_BACKUP_BYTES) {
     return {
       valid: false,
-      error: `Ukuran file backup melebihi batas 15 MB (${formatFileSizeKB(file.size)}).`,
+      error: `Ukuran file backup melebihi batas 25 MB (${formatFileSizeKB(file.size)}).`,
     };
   }
-  if (!file.name.toLowerCase().endsWith('.json')) {
+  const lowerName = file.name.toLowerCase();
+  const hasKnownBadExt =
+    lowerName.endsWith('.pdf') ||
+    lowerName.endsWith('.jpg') ||
+    lowerName.endsWith('.jpeg') ||
+    lowerName.endsWith('.png') ||
+    lowerName.endsWith('.mp4') ||
+    lowerName.endsWith('.zip') ||
+    lowerName.endsWith('.xlsx') ||
+    lowerName.endsWith('.docx');
+  if (hasKnownBadExt) {
     return {
       valid: false,
-      error: 'File cadangan harus berformat .json.',
+      error: 'File cadangan harus berupa file Backup JSON (.json) e-Rapor, bukan dokumen PDF/Word/Excel/gambar.',
     };
   }
   return { valid: true };

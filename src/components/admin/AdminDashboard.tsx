@@ -30,6 +30,8 @@ const JENJANG_LIST: Jenjang[] = ['PAUD', 'SD', 'SMP', 'SMA', 'SMK'];
 export function AdminDashboard({ store, onNavigate }: AdminDashboardProps) {
   const { state, exportBackupJSON, restoreBackupJSON, pushToast } = store;
   const [previewJenjang, setPreviewJenjang] = useState<Jenjang>(state.school.jenjang);
+  const [showPasteJson, setShowPasteJson] = useState<boolean>(false);
+  const [pastedJsonText, setPastedJsonText] = useState<string>('');
 
   useEffect(() => {
     setPreviewJenjang(state.school.jenjang);
@@ -380,7 +382,6 @@ export function AdminDashboard({ store, onNavigate }: AdminDashboardProps) {
                 Pulihkan Data dari File (.json)
                 <input
                   type="file"
-                  accept=".json,application/json"
                   className="hidden"
                   onChange={(e) => {
                     handleRestoreFile(e.target.files?.[0] ?? null);
@@ -388,7 +389,39 @@ export function AdminDashboard({ store, onNavigate }: AdminDashboardProps) {
                   }}
                 />
               </label>
+
+              <button
+                type="button"
+                onClick={() => setShowPasteJson((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#0b5ed7] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+              >
+                {showPasteJson ? 'Tutup Tempel Teks JSON' : 'Atau Tempel Teks JSON (WPS/HP)'}
+              </button>
             </div>
+
+            {showPasteJson && (
+              <div className="pt-2 space-y-2">
+                <textarea
+                  rows={4}
+                  value={pastedJsonText}
+                  onChange={(e) => setPastedJsonText(e.target.value)}
+                  placeholder='Salin seluruh isi file Backup JSON dari WPS/HP lalu tempel di sini...'
+                  className="w-full p-2.5 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:border-[#0b5ed7]"
+                />
+                <button
+                  type="button"
+                  disabled={!pastedJsonText.trim()}
+                  onClick={() => {
+                    void restoreBackupJSON(pastedJsonText);
+                    setPastedJsonText('');
+                    setShowPasteJson(false);
+                  }}
+                  className="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded cursor-pointer"
+                >
+                  Pulihkan dari Teks JSON
+                </button>
+              </div>
+            )}
           </section>
         </div>
 

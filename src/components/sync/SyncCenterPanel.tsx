@@ -520,7 +520,6 @@ export function SyncCenterPanel({ store, license }: SyncCenterPanelProps) {
                 {isImporting ? 'Memverifikasi SHA-256...' : 'Pilih File Paket (.json)'}
                 <input
                   type="file"
-                  accept=".json,application/json"
                   disabled={isImporting}
                   className="hidden"
                   onChange={(e) => {

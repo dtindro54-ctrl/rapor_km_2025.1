@@ -11,6 +11,10 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 export const SUPER_ADMIN_EMAIL = 'indro687@gmail.com';
 
+// Saklar sementara untuk menonaktifkan seluruh baca/tulis Firestore tanpa mengubah data di server.
+// Ubah ke `false` kapan saja ketika ingin menyambungkan kembali ke server cloud Firestore.
+export const CLOUD_FIRESTORE_PAUSED = true;
+
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
@@ -102,4 +106,6 @@ async function testConnection(): Promise<void> {
   }
 }
 
-void testConnection();
+if (!CLOUD_FIRESTORE_PAUSED) {
+  void testConnection();
+}

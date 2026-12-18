@@ -12,6 +12,7 @@ import {
 import { SchoolProfile } from '../types/erapor';
 import {
   auth,
+  CLOUD_FIRESTORE_PAUSED,
   db,
   handleFirestoreError,
   isAuthorizedSuperAdminUser,
@@ -147,6 +148,11 @@ export function useLicenseManager(
       }
 
       // Check optional /admins/{uid} allowlist
+      if (CLOUD_FIRESTORE_PAUSED) {
+        setIsSuperAdminAuthorized(false);
+        setAuthReady(true);
+        return;
+      }
       try {
         const adminSnap = await getDoc(doc(db, 'admins', user.uid));
         setIsSuperAdminAuthorized(adminSnap.exists() && adminSnap.data()?.role === 'admin');
@@ -161,7 +167,7 @@ export function useLicenseManager(
 
   // Subscribe live to active school's permanent server license document by unique NPSN ID
   useEffect(() => {
-    if (DEMO_SEED_NPSNS.has(currentNpsnKey)) {
+    if (CLOUD_FIRESTORE_PAUSED || DEMO_SEED_NPSNS.has(currentNpsnKey)) {
       setActiveSchoolDoc(null);
       setActiveSchoolLoading(false);
       return;
@@ -208,6 +214,7 @@ export function useLicenseManager(
 
   // Keep existing server school name synchronized when profile name changes (without altering license status or recreating deleted schools)
   useEffect(() => {
+    if (CLOUD_FIRESTORE_PAUSED) return;
     if (!activeSchoolDoc) return;
     if (recentlyDeletedNpsnRef.current.has(currentNpsnKey)) return;
     const trimmedName = (school.namaSekolah || '').trim().slice(0, 200);
@@ -242,6 +249,13 @@ export function useLicenseManager(
   // Quota-efficient one-time fetch for Super Admin collections (avoids heavy continuous onSnapshot on 650KB proof images)
   const loadSuperAdminCollections = useCallback(async () => {
     if (!isSuperAdminAuthorized) return;
+    if (CLOUD_FIRESTORE_PAUSED) {
+      setAdminLoading(false);
+      setAdminLoadError(
+        'Sambungan baca/tulis Firestore sedang di-OFF-kan sementara (Mode Lokal / Draft & CSV). Data sekolah di server tetap 100% utuh dan tidak disentuh.'
+      );
+      return;
+    }
     setAdminLoading(true);
     setAdminLoadError(null);
     try {
@@ -322,6 +336,21 @@ export function useLicenseManager(
       return {
         ...activeSchoolDoc,
         lastSubmission: adminSubmissions[currentNpsnKey] ?? activeSchoolDoc.lastSubmission,
+      };
+    }
+    // While Firestore is temporarily paused for local/JSON emergency work, allow full printing & export
+    // for any real (non-demo) school restored from JSON backup or registered locally.
+    if (CLOUD_FIRESTORE_PAUSED && !DEMO_SEED_NPSNS.has(currentNpsnKey)) {
+      const now = new Date();
+      const nextYear = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+      return {
+        npsn: school.npsn?.trim() || currentNpsnKey,
+        namaSekolah: school.namaSekolah || `Sekolah NPSN ${currentNpsnKey}`,
+        status: 'ACTIVE',
+        registeredAt: now.toISOString(),
+        activatedAt: now.toISOString(),
+        expiresAt: nextYear.toISOString(),
+        activatedBy: 'Mode Lokal Sementara',
       };
     }
     return {
