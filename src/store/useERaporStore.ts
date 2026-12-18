@@ -4902,26 +4902,18 @@ export function useERaporStore() {
           syncLogs: Array.isArray(restored.syncLogs) ? restored.syncLogs : [],
         };
 
-        const primaryAdmin =
-          safeUsers.find((u) => u.role === 'ADMIN') ?? safeUsers[0];
-
         latestStateRef.current = normalizedRestored;
         saveOfflineWorkspace(normalizedRestored);
         setState(normalizedRestored);
-        setCurrentUserId(primaryAdmin.id);
-        setActiveSessionRole(primaryAdmin.role);
+        setCurrentUserId(null);
+        setActiveSessionRole(null);
         setCloudSyncStatus('saved');
-        saveLightweightSession({
-          userId: primaryAdmin.id,
-          npsn: npsnKey,
-          role: primaryAdmin.role,
-          isDemo: DEMO_SEED_NPSNS.has(npsnKey),
-        });
+        saveLightweightSession(null);
 
         pushToast(
           'success',
-          `Backup ${normalizedRestored.school.namaSekolah} berhasil dipulihkan`,
-          `${normalizedRestored.students.length} siswa & ${normalizedRestored.grades.length} data nilai siap digunakan (Mode Lokal aman saat refresh).`
+          `Data ${normalizedRestored.school.namaSekolah} siap digunakan`,
+          `${normalizedRestored.students.length} siswa & ${normalizedRestored.grades.length} data nilai dimuat. Silakan pilih tab peran dan login menggunakan Username & Password/PIN akun Anda.`
         );
         return { ok: true };
       } catch {
