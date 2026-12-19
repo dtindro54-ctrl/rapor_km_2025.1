@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ShieldCheck,
   BookOpenCheck,
@@ -30,7 +30,7 @@ import {
   ROLE_TAB_LABELS,
 } from '../store/useERaporStore';
 import { LicenseManager } from '../hooks/useLicenseManager';
-import { Jenjang, UserRole } from '../types/erapor';
+import { Jenjang, Semester, UserRole } from '../types/erapor';
 import { PWAInstallButton } from './common/PWAInstallButton';
 import { LICENSE_BRANDING, normalizeNpsnKey } from '../utils/licenseConfig';
 import { CLOUD_FIRESTORE_PAUSED, DEMO_SEED_NPSNS } from '../services/cloudSchoolService';
@@ -131,6 +131,15 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
   }, [identifier, state.users]);
 
   const isDemoPlaceholderSchool = DEMO_SEED_NPSNS.has(normalizeNpsnKey(state.school.npsn));
+  const [selectedSemester, setSelectedSemester] = useState<Semester>(() =>
+    isDemoPlaceholderSchool ? 'Ganjil' : state.school.semester
+  );
+
+  useEffect(() => {
+    if (!isDemoPlaceholderSchool) {
+      setSelectedSemester(state.school.semester);
+    }
+  }, [isDemoPlaceholderSchool, state.school.semester]);
   const matchedRoles = useMemo(
     () => (matchedAccount ? getUserAuthorizedRoles(matchedAccount, state) : []),
     [matchedAccount, state]
@@ -547,15 +556,30 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                     </div>
                   </div>
 
-                  {/* Classic e-Rapor 2025.1 Tahun Pelajaran / Semester Indicator */}
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-xs">
-                    <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                      <CalendarDays className="w-3.5 h-3.5 text-[#0b5ed7] dark:text-blue-400 shrink-0" />
-                      <span>Tahun Pelajaran</span>
-                    </span>
-                    <span className="font-mono tabular-nums font-semibold text-slate-800 dark:text-slate-200">
-                      {state.school.tahunAjaran} · Semester {state.school.semester}
-                    </span>
+                  {/* Official e-Rapor 2025.1 Semester Selector (Ganjil / Genap) */}
+                  <div>
+                    <label
+                      htmlFor="login-semester"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                    >
+                      Semester
+                    </label>
+                    <div className="relative">
+                      <CalendarDays className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        id="login-semester"
+                        value={selectedSemester}
+                        onChange={(e) => setSelectedSemester(e.target.value as Semester)}
+                        className="w-full pl-9 pr-8 py-2.5 text-sm font-medium bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded focus:outline-none focus:ring-2 focus:ring-[#0b5ed7]/25 focus:border-[#0b5ed7] cursor-pointer"
+                      >
+                        <option value="Ganjil">
+                          {state.school.tahunAjaran} Semester Ganjil
+                        </option>
+                        <option value="Genap">
+                          {state.school.tahunAjaran} Semester Genap
+                        </option>
+                      </select>
+                    </div>
                   </div>
 
                   {loginError && (
