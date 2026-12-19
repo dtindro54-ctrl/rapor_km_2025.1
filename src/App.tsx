@@ -165,8 +165,10 @@ export default function App() {
     toasts,
     dismissToast,
     logout,
+    refreshFromCloud,
     onlineStatus,
   } = store;
+  const [refreshingCloud, setRefreshingCloud] = useState<boolean>(false);
   const handleSchoolActivated = useCallback(
     (event: SchoolActivationEvent) => {
       if (!event.wasAlreadyActive) {
@@ -877,6 +879,27 @@ export default function App() {
                 </span>
               )}
             </button>
+
+            {onlineStatus.isOnline && (
+              <button
+                type="button"
+                disabled={refreshingCloud}
+                onClick={() => {
+                  if (refreshingCloud) return;
+                  setRefreshingCloud(true);
+                  void refreshFromCloud().finally(() => setRefreshingCloud(false));
+                }}
+                title="Muat ulang nilai & data terbaru dari server Firebase"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-white/15 hover:bg-white/25 disabled:opacity-60 border border-white/25 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 shrink-0 ${refreshingCloud ? 'animate-spin' : ''}`}
+                />
+                <span className="hidden sm:inline">
+                  {refreshingCloud ? 'Memuat...' : 'Segarkan'}
+                </span>
+              </button>
+            )}
 
             <PWAInstallButton compact onBlueHeader />
 

@@ -123,87 +123,6 @@ const LEGACY_SCHOOL_STORAGE_PREFIX = 'erapor_km_2025_1_school_';
 const LEGACY_AUTH_STORAGE_KEY = 'erapor_km_2025_1_auth_v1';
 const LEGACY_AUTH_ROLE_STORAGE_KEY = 'erapor_km_2025_1_auth_role_v1';
 const LIGHTWEIGHT_SESSION_KEY = 'erapor_km_2025_1_session_v2';
-const CLOUD_TAB_CACHE_KEY = 'erapor_cloud_tab_cache_v1';
-const CLOUD_TAB_CACHE_TTL_MS = 15 * 60 * 1000; // 15 menit (bebas baca ulang saat keluar-masuk WA di HP)
-
-interface CloudTabCachePayload {
-  npsn: string;
-  userId: string;
-  cachedAt: number;
-  state: ERaporState;
-}
-
-function loadCloudTabCache(npsn: string, userId: string): ERaporState | null {
-  try {
-    const raw = sessionStorage.getItem(CLOUD_TAB_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = safeJsonParse<CloudTabCachePayload>(raw);
-    if (
-      !parsed ||
-      normalizeNpsnKey(parsed.npsn) !== normalizeNpsnKey(npsn) ||
-      parsed.userId !== userId ||
-      typeof parsed.cachedAt !== 'number' ||
-      Date.now() - parsed.cachedAt > CLOUD_TAB_CACHE_TTL_MS ||
-      !parsed.state ||
-      !parsed.state.school ||
-      !Array.isArray(parsed.state.users)
-    ) {
-      return null;
-    }
-    return parsed.state;
-  } catch {
-    return null;
-  }
-}
-
-function saveCloudTabCache(npsn: string, userId: string, nextState: ERaporState): void {
-  const cleanNpsn = normalizeNpsnKey(npsn);
-  if (!cleanNpsn || !userId || DEMO_SEED_NPSNS.has(cleanNpsn)) return;
-  try {
-    const payload: CloudTabCachePayload = {
-      npsn: cleanNpsn,
-      userId,
-      cachedAt: Date.now(),
-      state: {
-        ...nextState,
-        syncLogs: (nextState.syncLogs ?? []).slice(0, 20),
-      },
-    };
-    sessionStorage.setItem(CLOUD_TAB_CACHE_KEY, JSON.stringify(payload));
-  } catch {
-    // Fallback without heavy logs/logos if sessionStorage nears quota
-    try {
-      const compact: CloudTabCachePayload = {
-        npsn: cleanNpsn,
-        userId,
-        cachedAt: Date.now(),
-        state: {
-          ...nextState,
-          school: {
-            ...nextState.school,
-            logoKiri:
-              (nextState.school.logoKiri ?? '').length > 150_000 ? '' : nextState.school.logoKiri,
-            logoKanan:
-              (nextState.school.logoKanan ?? '').length > 150_000 ? '' : nextState.school.logoKanan,
-          },
-          syncLogs: [],
-          syncQueue: [],
-        },
-      };
-      sessionStorage.setItem(CLOUD_TAB_CACHE_KEY, JSON.stringify(compact));
-    } catch {
-      // Ignore storage quota restrictions cleanly
-    }
-  }
-}
-
-function clearCloudTabCache(): void {
-  try {
-    sessionStorage.removeItem(CLOUD_TAB_CACHE_KEY);
-  } catch {
-    // Ignore
-  }
-}
 const LOCAL_OFFLINE_WORKSPACE_KEY = 'erapor_offline_workspace_v1';
 const OFFLINE_IDB_NAME = 'erapor_offline_idb_v1';
 const OFFLINE_IDB_STORE = 'workspace';
@@ -1086,54 +1005,13 @@ export function useERaporStore() {
       return;
     }
 
-    // Zero-leak Mobile Tab-Reload Shield:
-    // If Android Chrome reloaded the tab after the teacher switched to WhatsApp within 15 minutes,
-    // hydrate instantaneously from sessionStorage with 0 Firestore reads & 0 Firestore writes!
-    const cachedTabState = loadCloudTabCache(savedSession.npsn, savedSession.userId);
-    if (cachedTabState) {
-      const cachedUser = cachedTabState.users.find((u) => u.id === savedSession.userId);
-      if (cachedUser) {
-        const scopedIds = resolveScopedClassIdsForUser({
-          user: cachedUser,
-          classes: cachedTabState.classes,
-          plottings: cachedTabState.plottings,
-          ekskulPlottings: cachedTabState.ekskulPlottings,
-        });
-        const allowedSet = scopedIds !== null ? new Set(scopedIds) : undefined;
-        primeCloudSignatures(savedSession.npsn, cachedTabState, allowedSet);
-
-        const recovered = mergeUnsavedGradeDraftsIntoState(
-          savedSession.npsn,
-          cachedUser.id,
-          cachedTabState
-        );
-        if (recovered.recoveredClassIds.length > 0) {
-          for (const [cid, subSet] of Object.entries(recovered.recoveredSubjectsByClass)) {
-            touchedGradeSubjectsByClassRef.current[cid] = subSet;
-          }
-          setUnsavedGradeClassIds(recovered.recoveredClassIds);
-        }
-
-        latestStateRef.current = recovered.state;
-        setState(recovered.state);
-        setCurrentUserId(cachedUser.id);
-        const authRoles = getUserAuthorizedRoles(cachedUser, recovered.state);
-        const validRole =
-          savedSession.role && authRoles.includes(savedSession.role)
-            ? savedSession.role
-            : authRoles[0] ?? cachedUser.role;
-        setActiveSessionRole(validRole);
-        setIsHydratingCloud(false);
-        return;
-      }
-    }
-
     let cancelled = false;
     setIsHydratingCloud(true);
 
     void (async () => {
       const cloudRes = await fetchFullCloudSchoolWorkspace(savedSession.npsn, {
         forUserId: savedSession.userId,
+        forceServer: true,
       });
       if (cancelled) return;
 
@@ -1260,20 +1138,9 @@ export function useERaporStore() {
     });
   }, [currentUserId, activeSessionRole, state.school.npsn, isHydratingCloud]);
 
-  // Keep 15-min cloud tab-reload cache warm in sessionStorage so switching to WA/other apps never re-reads Firestore
-  useEffect(() => {
-    if (CLOUD_FIRESTORE_PAUSED || isHydratingCloud || !currentUserId) return;
-    const npsnKey = normalizeNpsnKey(state.school.npsn);
-    if (DEMO_SEED_NPSNS.has(npsnKey) || cloudReadyNpsnRef.current !== npsnKey) return;
-    const timer = window.setTimeout(() => {
-      saveCloudTabCache(npsnKey, currentUserId, latestStateRef.current);
-    }, 500);
-    return () => window.clearTimeout(timer);
-  }, [currentUserId, isHydratingCloud, state]);
-
   // Zero-leak mode: NO persistent background onSnapshot WebSocket listeners.
   // Eliminates all reconnect reads when teachers/admins/wali switch between e-Rapor and WhatsApp on mobile.
-  // Fresh server data is loaded once on login and anytime via 1-click "Muat Ulang Server".
+  // Fresh server data is loaded live on login, browser refresh, and anytime via 1-click "Segarkan Server".
   const activeRealtimeTarget = useMemo(() => {
     return { classIdsSig: '', docTypesSig: '' };
   }, []);
@@ -1982,6 +1849,7 @@ export function useERaporStore() {
         // Hydrate scoped school workspace from Firestore server (reuse already-fetched profile to avoid double-reading heavy logos!)
         const fullWorkspaceRes = await fetchFullCloudSchoolWorkspace(targetNpsnKey, {
           forUserId: resolvedUser.id,
+          forceServer: true,
           prefetchedProfile: {
             npsn: targetNpsnKey,
             school: resolvedSchool,
@@ -3465,7 +3333,6 @@ export function useERaporStore() {
         return;
       }
 
-      clearCloudTabCache();
       cloudReadyNpsnRef.current = null;
       allowedSyncedClassIdsRef.current = undefined;
       lastCloudSyncSignatureRef.current = '';
