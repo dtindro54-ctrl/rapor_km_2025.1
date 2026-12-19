@@ -6,7 +6,6 @@ import {
   doc,
   getDoc,
   getDocs,
-  onSnapshot,
   setDoc,
 } from 'firebase/firestore';
 import { SchoolProfile } from '../types/erapor';
@@ -57,6 +56,33 @@ interface FirestoreSchoolLicenseDoc {
   activatedBy?: string;
   hasPendingSubmission?: boolean;
   updatedAt: string;
+}
+
+const LICENSE_SESSION_CACHE_PREFIX = 'erapor_license_cache_v1::';
+const LICENSE_SESSION_CACHE_TTL_MS = 15 * 60 * 1000; // 15 menit (tahan reload tab saat pindah ke WA)
+
+function readCachedLicense(npsnKey: string): SchoolLicenseRecord | null | undefined {
+  try {
+    const raw = sessionStorage.getItem(`${LICENSE_SESSION_CACHE_PREFIX}${npsnKey}`);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { cachedAt?: number; record?: SchoolLicenseRecord | null };
+    if (!parsed || typeof parsed.cachedAt !== 'number') return undefined;
+    if (Date.now() - parsed.cachedAt > LICENSE_SESSION_CACHE_TTL_MS) return undefined;
+    return parsed.record ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCachedLicense(npsnKey: string, record: SchoolLicenseRecord | null): void {
+  try {
+    sessionStorage.setItem(
+      `${LICENSE_SESSION_CACHE_PREFIX}${npsnKey}`,
+      JSON.stringify({ cachedAt: Date.now(), record })
+    );
+  } catch {
+    // Ignore sessionStorage restrictions
+  }
 }
 
 function buildCleanSchoolPayload(params: {
@@ -180,39 +206,49 @@ export function useLicenseManager(
     const applySnap = (data: FirestoreSchoolLicenseDoc | null) => {
       if (cancelled) return;
       if (data) {
-        setActiveSchoolDoc({
+        const record: SchoolLicenseRecord = {
           npsn: data.npsn || currentNpsnKey,
-          namaSekolah: data.namaSekolah || school.namaSekolah || `Sekolah NPSN ${currentNpsnKey}`,
+          namaSekolah: data.namaSekolah || `Sekolah NPSN ${currentNpsnKey}`,
           status: data.status || 'DEMO',
           registeredAt: data.registeredAt || new Date().toISOString(),
           activatedAt: data.activatedAt,
           expiresAt: data.expiresAt,
           activatedBy: data.activatedBy,
-        });
+        };
+        writeCachedLicense(currentNpsnKey, record);
+        setActiveSchoolDoc(record);
       } else {
+        writeCachedLicense(currentNpsnKey, null);
         setActiveSchoolDoc(null);
       }
       setActiveSchoolLoading(false);
     };
 
-    // Single live listener on active school license (avoid duplicate getDocFromServer read)
-    const unsubscribe = onSnapshot(
-      ref,
-      (snap) => {
+    // Zero-leak mobile app-switch protection: reuse 15-min session cache so switching to WhatsApp/tab reload uses 0 reads
+    const cached = readCachedLicense(currentNpsnKey);
+    if (cached !== undefined) {
+      setActiveSchoolDoc(cached);
+      setActiveSchoolLoading(false);
+      return;
+    }
+
+    // One-time getDoc per NPSN (NO persistent onSnapshot WebSocket that reconnects on every WhatsApp switch)
+    void (async () => {
+      try {
+        const snap = await getDoc(ref);
         applySnap(snap.exists() ? (snap.data() as FirestoreSchoolLicenseDoc) : null);
-      },
-      (error) => {
+      } catch (error) {
         if (!cancelled) setActiveSchoolLoading(false);
-        console.error('Failed to subscribe to school license:', error);
+        console.error('Failed to fetch school license:', error);
       }
-    );
+    })();
+
     return () => {
       cancelled = true;
-      unsubscribe();
     };
-  }, [currentNpsnKey, school.namaSekolah]);
+  }, [currentNpsnKey]);
 
-  // Keep existing server school name synchronized when profile name changes (without altering license status or recreating deleted schools)
+  // Keep existing server school name synchronized when profile name changes (debounced 3s so typing never triggers per-keystroke reads/writes)
   useEffect(() => {
     if (CLOUD_FIRESTORE_PAUSED) return;
     if (!activeSchoolDoc) return;
@@ -220,30 +256,40 @@ export function useLicenseManager(
     const trimmedName = (school.namaSekolah || '').trim().slice(0, 200);
     if (!trimmedName || activeSchoolDoc.namaSekolah === trimmedName) return;
 
-    const syncName = async () => {
-      try {
-        const ref = doc(db, 'schoolLicenses', currentNpsnKey);
-        const snap = await getDoc(ref);
-        if (!snap.exists()) return;
-        const existing = snap.data() as FirestoreSchoolLicenseDoc;
-        if (existing.namaSekolah === trimmedName) return;
-        const payload = buildCleanSchoolPayload({
-          npsn: currentNpsnKey,
-          namaSekolah: trimmedName,
-          status: existing.status,
-          registeredAt: existing.registeredAt,
-          activatedAt: existing.activatedAt,
-          expiresAt: existing.expiresAt,
-          activatedBy: existing.activatedBy,
-          hasPendingSubmission: existing.hasPendingSubmission,
-          updatedAt: new Date().toISOString(),
-        });
-        await setDoc(ref, payload);
-      } catch (error) {
-        console.error('Failed to sync school name to Firestore:', error);
-      }
-    };
-    void syncName();
+    const timer = window.setTimeout(() => {
+      const syncName = async () => {
+        try {
+          const ref = doc(db, 'schoolLicenses', currentNpsnKey);
+          const snap = await getDoc(ref);
+          if (!snap.exists()) return;
+          const existing = snap.data() as FirestoreSchoolLicenseDoc;
+          if (existing.namaSekolah === trimmedName) return;
+          const payload = buildCleanSchoolPayload({
+            npsn: currentNpsnKey,
+            namaSekolah: trimmedName,
+            status: existing.status,
+            registeredAt: existing.registeredAt,
+            activatedAt: existing.activatedAt,
+            expiresAt: existing.expiresAt,
+            activatedBy: existing.activatedBy,
+            hasPendingSubmission: existing.hasPendingSubmission,
+            updatedAt: new Date().toISOString(),
+          });
+          await setDoc(ref, payload);
+          const updatedRecord: SchoolLicenseRecord = {
+            ...activeSchoolDoc,
+            namaSekolah: trimmedName,
+          };
+          writeCachedLicense(currentNpsnKey, updatedRecord);
+          setActiveSchoolDoc(updatedRecord);
+        } catch (error) {
+          console.error('Failed to sync school name to Firestore:', error);
+        }
+      };
+      void syncName();
+    }, 3000);
+
+    return () => window.clearTimeout(timer);
   }, [activeSchoolDoc, currentNpsnKey, school.namaSekolah]);
 
   // Quota-efficient one-time fetch for Super Admin collections (avoids heavy continuous onSnapshot on 650KB proof images)
@@ -701,17 +747,22 @@ export function useLicenseManager(
         await setDoc(ref, payload);
         await ensureSchoolCloudAccountFromLicense(key, resolvedSchoolName);
 
+        const activatedRecord: SchoolLicenseRecord = {
+          npsn: payload.npsn,
+          namaSekolah: payload.namaSekolah,
+          status: payload.status,
+          registeredAt: payload.registeredAt,
+          activatedAt: payload.activatedAt,
+          expiresAt: payload.expiresAt,
+          activatedBy: payload.activatedBy,
+        };
+        writeCachedLicense(key, activatedRecord);
+        if (key === currentNpsnKey) {
+          setActiveSchoolDoc(activatedRecord);
+        }
         setAdminSchoolDocs((prev) => ({
           ...prev,
-          [key]: {
-            npsn: payload.npsn,
-            namaSekolah: payload.namaSekolah,
-            status: payload.status,
-            registeredAt: payload.registeredAt,
-            activatedAt: payload.activatedAt,
-            expiresAt: payload.expiresAt,
-            activatedBy: payload.activatedBy,
-          },
+          [key]: activatedRecord,
         }));
 
         setActivationModalOpen(false);

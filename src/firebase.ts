@@ -12,8 +12,8 @@ import firebaseConfig from '../firebase-applet-config.json';
 export const SUPER_ADMIN_EMAIL = 'indro687@gmail.com';
 
 // Saklar sementara untuk menonaktifkan seluruh baca/tulis Firestore tanpa mengubah data di server.
-// Ubah ke `false` kapan saja ketika ingin menyambungkan kembali ke server cloud Firestore.
-export const CLOUD_FIRESTORE_PAUSED = true;
+// Ubah ke `true` kapan saja jika ingin beralih ke Mode Lokal sementara.
+export const CLOUD_FIRESTORE_PAUSED = false;
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -95,7 +95,7 @@ export function isAuthorizedSuperAdminUser(user: User | null): boolean {
   );
 }
 
-async function testConnection(): Promise<void> {
+export async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -104,8 +104,4 @@ async function testConnection(): Promise<void> {
     }
     // Permission denied on test/connection is expected and confirms server reachability.
   }
-}
-
-if (!CLOUD_FIRESTORE_PAUSED) {
-  void testConnection();
 }

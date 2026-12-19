@@ -123,7 +123,192 @@ const LEGACY_SCHOOL_STORAGE_PREFIX = 'erapor_km_2025_1_school_';
 const LEGACY_AUTH_STORAGE_KEY = 'erapor_km_2025_1_auth_v1';
 const LEGACY_AUTH_ROLE_STORAGE_KEY = 'erapor_km_2025_1_auth_role_v1';
 const LIGHTWEIGHT_SESSION_KEY = 'erapor_km_2025_1_session_v2';
+const CLOUD_TAB_CACHE_KEY = 'erapor_cloud_tab_cache_v1';
+const CLOUD_TAB_CACHE_TTL_MS = 15 * 60 * 1000; // 15 menit (bebas baca ulang saat keluar-masuk WA di HP)
+
+interface CloudTabCachePayload {
+  npsn: string;
+  userId: string;
+  cachedAt: number;
+  state: ERaporState;
+}
+
+function loadCloudTabCache(npsn: string, userId: string): ERaporState | null {
+  try {
+    const raw = sessionStorage.getItem(CLOUD_TAB_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = safeJsonParse<CloudTabCachePayload>(raw);
+    if (
+      !parsed ||
+      normalizeNpsnKey(parsed.npsn) !== normalizeNpsnKey(npsn) ||
+      parsed.userId !== userId ||
+      typeof parsed.cachedAt !== 'number' ||
+      Date.now() - parsed.cachedAt > CLOUD_TAB_CACHE_TTL_MS ||
+      !parsed.state ||
+      !parsed.state.school ||
+      !Array.isArray(parsed.state.users)
+    ) {
+      return null;
+    }
+    return parsed.state;
+  } catch {
+    return null;
+  }
+}
+
+function saveCloudTabCache(npsn: string, userId: string, nextState: ERaporState): void {
+  const cleanNpsn = normalizeNpsnKey(npsn);
+  if (!cleanNpsn || !userId || DEMO_SEED_NPSNS.has(cleanNpsn)) return;
+  try {
+    const payload: CloudTabCachePayload = {
+      npsn: cleanNpsn,
+      userId,
+      cachedAt: Date.now(),
+      state: {
+        ...nextState,
+        syncLogs: (nextState.syncLogs ?? []).slice(0, 20),
+      },
+    };
+    sessionStorage.setItem(CLOUD_TAB_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // Fallback without heavy logs/logos if sessionStorage nears quota
+    try {
+      const compact: CloudTabCachePayload = {
+        npsn: cleanNpsn,
+        userId,
+        cachedAt: Date.now(),
+        state: {
+          ...nextState,
+          school: {
+            ...nextState.school,
+            logoKiri:
+              (nextState.school.logoKiri ?? '').length > 150_000 ? '' : nextState.school.logoKiri,
+            logoKanan:
+              (nextState.school.logoKanan ?? '').length > 150_000 ? '' : nextState.school.logoKanan,
+          },
+          syncLogs: [],
+          syncQueue: [],
+        },
+      };
+      sessionStorage.setItem(CLOUD_TAB_CACHE_KEY, JSON.stringify(compact));
+    } catch {
+      // Ignore storage quota restrictions cleanly
+    }
+  }
+}
+
+function clearCloudTabCache(): void {
+  try {
+    sessionStorage.removeItem(CLOUD_TAB_CACHE_KEY);
+  } catch {
+    // Ignore
+  }
+}
 const LOCAL_OFFLINE_WORKSPACE_KEY = 'erapor_offline_workspace_v1';
+const OFFLINE_IDB_NAME = 'erapor_offline_idb_v1';
+const OFFLINE_IDB_STORE = 'workspace';
+const OFFLINE_IDB_KEY = 'active_school';
+
+function openOfflineIdb(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') {
+        resolve(null);
+        return;
+      }
+      const req = indexedDB.open(OFFLINE_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(OFFLINE_IDB_STORE)) {
+          db.createObjectStore(OFFLINE_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function saveOfflineWorkspaceToIdb(nextState: ERaporState): Promise<void> {
+  try {
+    const db = await openOfflineIdb();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(OFFLINE_IDB_STORE, 'readwrite');
+        tx.objectStore(OFFLINE_IDB_STORE).put(nextState, OFFLINE_IDB_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+    db.close();
+  } catch {
+    // Ignore IndexedDB restrictions cleanly
+  }
+}
+
+async function loadOfflineWorkspaceFromIdb(): Promise<ERaporState | null> {
+  try {
+    const db = await openOfflineIdb();
+    if (!db) return null;
+    const result = await new Promise<ERaporState | null>((resolve) => {
+      try {
+        const tx = db.transaction(OFFLINE_IDB_STORE, 'readonly');
+        const req = tx.objectStore(OFFLINE_IDB_STORE).get(OFFLINE_IDB_KEY);
+        req.onsuccess = () => {
+          const val = req.result as ERaporState | undefined;
+          if (
+            val &&
+            val.school &&
+            Array.isArray(val.users) &&
+            Array.isArray(val.classes) &&
+            Array.isArray(val.students)
+          ) {
+            resolve(val);
+          } else {
+            resolve(null);
+          }
+        };
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+    db.close();
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+async function clearOfflineWorkspaceStorage(): Promise<void> {
+  try {
+    localStorage.removeItem(LOCAL_OFFLINE_WORKSPACE_KEY);
+  } catch {
+    // Ignore
+  }
+  try {
+    const db = await openOfflineIdb();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(OFFLINE_IDB_STORE, 'readwrite');
+        tx.objectStore(OFFLINE_IDB_STORE).delete(OFFLINE_IDB_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+    db.close();
+  } catch {
+    // Ignore
+  }
+}
 
 function loadOfflineWorkspace(): ERaporState | null {
   try {
@@ -146,6 +331,18 @@ function loadOfflineWorkspace(): ERaporState | null {
 }
 
 function saveOfflineWorkspace(nextState: ERaporState): void {
+  const nextNpsn = normalizeNpsnKey(nextState.school?.npsn);
+  // CRITICAL GUARD: Never overwrite a saved real school in local storage with a demo seed placeholder!
+  if (!nextNpsn || DEMO_SEED_NPSNS.has(nextNpsn)) {
+    const existing = loadOfflineWorkspace();
+    if (existing && !DEMO_SEED_NPSNS.has(normalizeNpsnKey(existing.school?.npsn))) {
+      return;
+    }
+  }
+
+  // Always mirror full uncompressed state (including logos & all grades) to IndexedDB (no 5MB cap)
+  void saveOfflineWorkspaceToIdb(nextState);
+
   try {
     localStorage.setItem(LOCAL_OFFLINE_WORKSPACE_KEY, JSON.stringify(nextState));
     return;
@@ -161,7 +358,7 @@ function saveOfflineWorkspace(nextState: ERaporState): void {
     localStorage.setItem(LOCAL_OFFLINE_WORKSPACE_KEY, JSON.stringify(trimmedLogs));
     return;
   } catch {
-    // Fallback 2: omit oversized Base64 logos only in localStorage persistence so students & grades stay 100% safe
+    // Fallback 2: omit oversized Base64 logos only in localStorage persistence (IndexedDB still keeps full logos!)
   }
   try {
     const compactState: ERaporState = {
@@ -178,7 +375,7 @@ function saveOfflineWorkspace(nextState: ERaporState): void {
     };
     localStorage.setItem(LOCAL_OFFLINE_WORKSPACE_KEY, JSON.stringify(compactState));
   } catch {
-    // Ignore storage quota restrictions cleanly
+    // IndexedDB mirror above still retains the full workspace safely
   }
 }
 
@@ -844,25 +1041,91 @@ export function useERaporStore() {
     purgeLegacyLocalStorageData();
   }, []);
 
-  // Persist entire local workspace cleanly while Firestore is paused so refresh NEVER loses any data
+  // Persist entire local workspace cleanly while Firestore is paused so logout & refresh NEVER lose any data
   useEffect(() => {
     if (!CLOUD_FIRESTORE_PAUSED) return;
+    const npsnNow = normalizeNpsnKey(state.school?.npsn);
+    if (!npsnNow || DEMO_SEED_NPSNS.has(npsnNow)) return;
     const timer = window.setTimeout(() => {
       saveOfflineWorkspace(latestStateRef.current);
     }, 250);
     return () => window.clearTimeout(timer);
   }, [state]);
 
-  // Startup Full-Cloud Session Hydration: pull 100% of school data live from Firestore server
+  // Startup Hydration:
+  // - When Firestore is paused: auto-recover full school workspace from IndexedDB if localStorage was evicted or lacked full logos
+  // - When Firestore is active: pull 100% of school data live from Firestore server
   useEffect(() => {
     if (CLOUD_FIRESTORE_PAUSED) {
       setIsHydratingCloud(false);
-      return;
+      let cancelledIdb = false;
+      void (async () => {
+        const currentNpsn = normalizeNpsnKey(latestStateRef.current.school?.npsn);
+        const idbState = await loadOfflineWorkspaceFromIdb();
+        if (cancelledIdb || !idbState) return;
+        const idbNpsn = normalizeNpsnKey(idbState.school?.npsn);
+        if (!idbNpsn || DEMO_SEED_NPSNS.has(idbNpsn)) return;
+        const needHydrateFromIdb =
+          DEMO_SEED_NPSNS.has(currentNpsn) ||
+          (currentNpsn === idbNpsn &&
+            !latestStateRef.current.school.logoKiri &&
+            Boolean(idbState.school.logoKiri));
+        if (needHydrateFromIdb) {
+          latestStateRef.current = idbState;
+          setState(idbState);
+          saveOfflineWorkspace(idbState);
+        }
+      })();
+      return () => {
+        cancelledIdb = true;
+      };
     }
     const savedSession = initialSessionRef.current;
     if (!savedSession || savedSession.isDemo || DEMO_SEED_NPSNS.has(savedSession.npsn)) {
       setIsHydratingCloud(false);
       return;
+    }
+
+    // Zero-leak Mobile Tab-Reload Shield:
+    // If Android Chrome reloaded the tab after the teacher switched to WhatsApp within 15 minutes,
+    // hydrate instantaneously from sessionStorage with 0 Firestore reads & 0 Firestore writes!
+    const cachedTabState = loadCloudTabCache(savedSession.npsn, savedSession.userId);
+    if (cachedTabState) {
+      const cachedUser = cachedTabState.users.find((u) => u.id === savedSession.userId);
+      if (cachedUser) {
+        const scopedIds = resolveScopedClassIdsForUser({
+          user: cachedUser,
+          classes: cachedTabState.classes,
+          plottings: cachedTabState.plottings,
+          ekskulPlottings: cachedTabState.ekskulPlottings,
+        });
+        const allowedSet = scopedIds !== null ? new Set(scopedIds) : undefined;
+        primeCloudSignatures(savedSession.npsn, cachedTabState, allowedSet);
+
+        const recovered = mergeUnsavedGradeDraftsIntoState(
+          savedSession.npsn,
+          cachedUser.id,
+          cachedTabState
+        );
+        if (recovered.recoveredClassIds.length > 0) {
+          for (const [cid, subSet] of Object.entries(recovered.recoveredSubjectsByClass)) {
+            touchedGradeSubjectsByClassRef.current[cid] = subSet;
+          }
+          setUnsavedGradeClassIds(recovered.recoveredClassIds);
+        }
+
+        latestStateRef.current = recovered.state;
+        setState(recovered.state);
+        setCurrentUserId(cachedUser.id);
+        const authRoles = getUserAuthorizedRoles(cachedUser, recovered.state);
+        const validRole =
+          savedSession.role && authRoles.includes(savedSession.role)
+            ? savedSession.role
+            : authRoles[0] ?? cachedUser.role;
+        setActiveSessionRole(validRole);
+        setIsHydratingCloud(false);
+        return;
+      }
     }
 
     let cancelled = false;
@@ -997,30 +1260,23 @@ export function useERaporStore() {
     });
   }, [currentUserId, activeSessionRole, state.school.npsn, isHydratingCloud]);
 
-  // Ultra-low-quota scoped real-time listener:
-  // Keeps live grade delivery ONLY for Wali Kelas watching their homeroom class(es) (1-2 listeners),
-  // avoiding heavy schoolProfiles/master/multi-class listener storms that exhaust free daily read quota.
+  // Keep 15-min cloud tab-reload cache warm in sessionStorage so switching to WA/other apps never re-reads Firestore
+  useEffect(() => {
+    if (CLOUD_FIRESTORE_PAUSED || isHydratingCloud || !currentUserId) return;
+    const npsnKey = normalizeNpsnKey(state.school.npsn);
+    if (DEMO_SEED_NPSNS.has(npsnKey) || cloudReadyNpsnRef.current !== npsnKey) return;
+    const timer = window.setTimeout(() => {
+      saveCloudTabCache(npsnKey, currentUserId, latestStateRef.current);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [currentUserId, isHydratingCloud, state]);
+
+  // Zero-leak mode: NO persistent background onSnapshot WebSocket listeners.
+  // Eliminates all reconnect reads when teachers/admins/wali switch between e-Rapor and WhatsApp on mobile.
+  // Fresh server data is loaded once on login and anytime via 1-click "Muat Ulang Server".
   const activeRealtimeTarget = useMemo(() => {
-    const user = state.users.find((u) => u.id === currentUserId) ?? null;
-    if (!user) {
-      return { classIdsSig: '', docTypesSig: '' };
-    }
-    const effectiveRole = activeSessionRole ?? user.role;
-    if (effectiveRole !== 'WALI_KELAS') {
-      // Admin & Guru Mapel use fresh login hydration, instant transactional saves, and 1-click Refresh
-      return { classIdsSig: '', docTypesSig: '' };
-    }
-    const homeroomIds = new Set<string>();
-    if (user.waliKelasId) homeroomIds.add(user.waliKelasId);
-    for (const cls of state.classes) {
-      if (cls.waliKelasId === user.id) homeroomIds.add(cls.id);
-    }
-    const list = Array.from(homeroomIds).slice(0, 4).sort();
-    return {
-      classIdsSig: list.join('|'),
-      docTypesSig: list.length > 0 ? 'grades' : '',
-    };
-  }, [currentUserId, activeSessionRole, state.users, state.classes]);
+    return { classIdsSig: '', docTypesSig: '' };
+  }, []);
 
   useEffect(() => {
     if (!currentUserId || isHydratingCloud) return;
@@ -1381,46 +1637,11 @@ export function useERaporStore() {
     pushToast,
   ]);
 
-  // Flush non-grade pending edits (Wali/Absensi/Admin) when switching apps/tabs on mobile.
-  // Excludes `grades` so switching to WhatsApp/daftar nilai while typing never triggers full-class write storms.
-  useEffect(() => {
-    if (!currentUserId || isHydratingCloud) return;
-    const handleVisibilityChange = () => {
-      if (document.visibilityState !== 'hidden') return;
-      const snapshotState = latestStateRef.current;
-      const npsnKey = normalizeNpsnKey(snapshotState.school.npsn);
-      if (DEMO_SEED_NPSNS.has(npsnKey) || cloudReadyNpsnRef.current !== npsnKey) return;
-      const currentSigs = computeWorkspaceSignatures(
-        npsnKey,
-        snapshotState,
-        allowedSyncedClassIdsRef.current
-      );
-      const hasDirtyNonGrade = Object.entries(currentSigs).some(
-        ([k, sig]) => !k.startsWith('grades__') && lastWorkspaceSignaturesRef.current[k] !== sig
-      );
-      if (!hasDirtyNonGrade) return;
-      void enqueueCloudWrite(async () => {
-        const res = await syncWorkspaceDeltasToCloud({
-          npsn: npsnKey,
-          state: latestStateRef.current,
-          lastSignatures: lastWorkspaceSignaturesRef.current,
-          previouslySyncedClassIds: knownSyncedClassIdsRef.current,
-          allowedClassIds: allowedSyncedClassIdsRef.current,
-          touchedGradeSubjectsByClass: touchedGradeSubjectsByClassRef.current,
-          excludeDocTypes: ['grades'],
-          onBeforeWrite: recordSelfWrite,
-        });
-        if (res.ok) {
-          lastWorkspaceSignaturesRef.current = res.nextSignatures;
-          for (const [k, ts] of Object.entries(res.writtenTimestamps)) {
-            recordSelfWrite(k, ts);
-          }
-        }
-      });
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [currentUserId, isHydratingCloud, enqueueCloudWrite, recordSelfWrite]);
+  // Zero-leak mobile app-switch policy:
+  // Intentionally NO visibilitychange Firestore flush so switching between e-Rapor and WhatsApp
+  // triggers literally 0 Firestore reads and 0 Firestore writes.
+  // Grades are protected in local unsaved-draft vault and synced only on explicit Simpan Draft / Kirim ke Wali;
+  // non-grade edits save cleanly via the 10-second debounced delta sync or on logout.
 
   const refreshFromCloud = useCallback(async (): Promise<boolean> => {
     const npsnKey = normalizeNpsnKey(state.school.npsn);
@@ -3244,6 +3465,7 @@ export function useERaporStore() {
         return;
       }
 
+      clearCloudTabCache();
       cloudReadyNpsnRef.current = null;
       allowedSyncedClassIdsRef.current = undefined;
       lastCloudSyncSignatureRef.current = '';
@@ -6613,6 +6835,7 @@ export function useERaporStore() {
   const clearAllLocalData = useCallback(() => {
     if (!requireAdmin()) return;
     purgeLegacyLocalStorageData();
+    void clearOfflineWorkspaceStorage();
     saveLightweightSession(null);
     cloudReadyNpsnRef.current = null;
     const fresh = createInitialSeedState();
@@ -6622,7 +6845,7 @@ export function useERaporStore() {
     pushToast(
       'info',
       'Sesi lokal browser dibersihkan',
-      'Sesi login di perangkat ini telah dihapus. Data permanen sekolah tetap aman tersimpan di server cloud.'
+      'Data lokal di perangkat ini telah dihapus. Anda dapat memuat ulang file Backup JSON kapan saja.'
     );
   }, [requireAdmin, pushToast]);
 
