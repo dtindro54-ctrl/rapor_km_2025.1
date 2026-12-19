@@ -63,6 +63,7 @@ import { AdminDapodikImport } from './components/admin/AdminDapodikImport';
 import { AdminStudentsRombel } from './components/admin/AdminStudentsRombel';
 import { AdminSecurityPanel } from './components/admin/AdminSecurityPanel';
 import { AdminGtkAccounts } from './components/admin/AdminGtkAccounts';
+import { GuruDashboard } from './components/guru/GuruDashboard';
 import { GuruPenilaianPanel } from './components/guru/GuruPenilaianPanel';
 import { GuruEkskulPembinaPanel } from './components/guru/GuruEkskulPembinaPanel';
 import { WaliMonitoringPanel } from './components/wali/WaliMonitoringPanel';
@@ -111,7 +112,8 @@ const ROLE_MENUS: Record<UserRole, NavItem[]> = {
     { id: 'keamanan', label: 'Keamanan & Mode Sekolah', icon: ShieldCheck, section: 'Pengaturan Sistem' },
   ],
   GURU: [
-    { id: 'guru-nilai', label: 'Input Nilai Sumatif TP', icon: BookOpenCheck, section: 'Utama', direct: true },
+    { id: 'guru-dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'Utama', direct: true },
+    { id: 'guru-nilai', label: 'Input Nilai Sumatif TP', icon: BookOpenCheck, section: 'Penilaian & Pengajaran' },
     { id: 'pkl-smk', label: 'Pembimbing PKL SMK', icon: Briefcase, section: 'Penilaian & Pengajaran' },
     { id: 'scan-qr', label: 'Scan QR Absensi Kelas', icon: ScanLine, section: 'Presensi & QR Kelas' },
     { id: 'monitoring-qr', label: 'Monitoring QR & Rekap', icon: Activity, section: 'Presensi & QR Kelas' },
@@ -120,7 +122,7 @@ const ROLE_MENUS: Record<UserRole, NavItem[]> = {
     { id: 'sinkronisasi', label: 'Sinkronisasi & Offline', icon: RefreshCw, section: 'Laporan & Sinkronisasi' },
   ],
   WALI_KELAS: [
-    { id: 'wali-monitoring', label: 'Monitoring Kelengkapan', icon: ClipboardCheck, section: 'Utama', direct: true },
+    { id: 'wali-monitoring', label: 'Dashboard Wali Kelas', icon: LayoutDashboard, section: 'Utama', direct: true },
     { id: 'wali-ekskul-p5', label: 'Ekskul Pramuka & P5', icon: Award, section: 'Input Data Wali Kelas' },
     { id: 'wali-absensi', label: 'Absensi & Kenaikan Kelas', icon: CalendarCheck2, section: 'Input Data Wali Kelas' },
     { id: 'pkl-smk', label: 'PKL SMK (DU/DI)', icon: Briefcase, section: 'Input Data Wali Kelas' },
@@ -187,16 +189,14 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [targetPrintClassId, setTargetPrintClassId] = useState<string | undefined>(undefined);
+  const [targetPlottingId, setTargetPlottingId] = useState<string | undefined>(undefined);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  // Keep sidebar clean like official e-Rapor 2025.1 Kemdikdasmen: only primary group open by default
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     'Referensi & Data Master': true,
-    'Kurikulum & Penilaian': true,
-    'Cetak Laporan & Rapor': true,
     'Input Data Wali Kelas': true,
-    'Cetak Rapor & Leger': true,
     'Penilaian & Pengajaran': true,
-    'Laporan & Sinkronisasi': true,
   });
 
   const authorizedRoles = useMemo(
@@ -257,8 +257,8 @@ export default function App() {
     } else if (effectiveRole === 'WALI_KELAS') {
       pushUnique({
         id: 'wali-monitoring',
-        label: 'Monitoring Kelengkapan',
-        icon: ClipboardCheck,
+        label: 'Dashboard Wali Kelas',
+        icon: LayoutDashboard,
         section: 'Utama',
         direct: true,
       });
@@ -356,11 +356,17 @@ export default function App() {
       });
     } else {
       pushUnique({
+        id: 'guru-dashboard',
+        label: 'Dashboard',
+        icon: LayoutDashboard,
+        section: 'Utama',
+        direct: true,
+      });
+      pushUnique({
         id: 'guru-nilai',
         label: 'Input Nilai Sumatif TP',
         icon: BookOpenCheck,
-        section: 'Utama',
-        direct: true,
+        section: 'Penilaian & Pengajaran',
       });
       if (hasEkskulAssignment) {
         pushUnique({
@@ -561,6 +567,11 @@ export default function App() {
   const handleOpenLeger = (classId: string) => {
     setTargetPrintClassId(classId);
     handleNavigate('leger');
+  };
+
+  const handleOpenPlotting = (plottingId: string) => {
+    setTargetPlottingId(plottingId);
+    handleNavigate('guru-nilai');
   };
 
   const roleDisplayName =
@@ -852,7 +863,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => handleNavigate('sinkronisasi')}
@@ -861,18 +872,20 @@ export default function App() {
                   ? 'Koneksi Online — Buka Pusat Sinkronisasi & Offline'
                   : 'Mode Offline — Data tersimpan lokal & kiriman masuk antrean'
               }
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 onlineStatus.isOnline
-                  ? 'text-white bg-emerald-600/90 hover:bg-emerald-600 border-emerald-400/40'
-                  : 'text-amber-950 bg-amber-300 hover:bg-amber-200 border-amber-400'
+                  ? 'text-white bg-white/10 hover:bg-white/20 border-white/20'
+                  : 'text-amber-950 bg-amber-300 hover:bg-amber-200 border-amber-400 font-semibold'
               }`}
             >
               {onlineStatus.isOnline ? (
-                <Wifi className="w-3.5 h-3.5 shrink-0" />
+                <Wifi className="w-3.5 h-3.5 shrink-0 text-emerald-300" />
               ) : (
                 <WifiOff className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>{onlineStatus.isOnline ? 'Online' : 'Offline'}</span>
+              <span className="hidden sm:inline">
+                {onlineStatus.isOnline ? 'Online' : 'Offline'}
+              </span>
               {pendingSyncCount > 0 && (
                 <span className="font-mono tabular-nums">
                   · {pendingSyncCount}
@@ -890,7 +903,7 @@ export default function App() {
                   void refreshFromCloud().finally(() => setRefreshingCloud(false));
                 }}
                 title="Muat ulang nilai & data terbaru dari server Firebase"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-white/15 hover:bg-white/25 disabled:opacity-60 border border-white/25 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-white bg-white/10 hover:bg-white/20 disabled:opacity-60 border border-white/20 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 shrink-0 ${refreshingCloud ? 'animate-spin' : ''}`}
@@ -906,20 +919,14 @@ export default function App() {
             <button
               type="button"
               onClick={toggleTheme}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-white bg-white/15 hover:bg-white/25 border border-white/20 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center p-1.5 text-white bg-white/10 hover:bg-white/20 border border-white/20 rounded transition-colors shrink-0 cursor-pointer"
               title={isDark ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap (Nyaman Mata)'}
               aria-label={isDark ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
             >
               {isDark ? (
-                <>
-                  <Sun className="w-3.5 h-3.5 text-amber-300" />
-                  <span className="hidden sm:inline">Terang</span>
-                </>
+                <Sun className="w-4 h-4 text-amber-300" />
               ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5 text-blue-100" />
-                  <span className="hidden sm:inline">Gelap</span>
-                </>
+                <Moon className="w-4 h-4 text-blue-100" />
               )}
             </button>
           </div>
@@ -928,12 +935,20 @@ export default function App() {
         {/* Commercial Demo Mode Banner (Hidden automatically when ACTIVE) */}
         <DemoModeBanner license={license} />
 
-        {/* Classic e-Rapor Kemendikdasmen Content Header & Breadcrumb Strip */}
+        {/* Classic e-Rapor Kemendikdasmen 2025.1 Content Header & Breadcrumb Strip */}
         <div className="no-print bg-white dark:bg-[#1e293b] border-b border-slate-200 dark:border-slate-700/80 px-4 sm:px-6 lg:px-8 py-3">
           <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-            <h2 className="text-base font-bold text-slate-800 dark:text-slate-100 tracking-tight truncate">
-              {currentMenu?.label}
-            </h2>
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-base font-bold text-slate-800 dark:text-slate-100 tracking-tight truncate">
+                {currentMenu?.label}
+              </h1>
+              <span aria-hidden="true" className="hidden md:inline text-slate-300 dark:text-slate-600">
+                ·
+              </span>
+              <span className="hidden md:inline text-xs text-slate-500 dark:text-slate-400 truncate">
+                {ROLE_TAB_LABELS[effectiveRole]} · {currentUser.nama}
+              </span>
+            </div>
             <nav
               aria-label="Breadcrumb"
               className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-x-auto"
@@ -992,13 +1007,26 @@ export default function App() {
           {activeTab === 'sinkronisasi' && (
             <SyncCenterPanel store={store} license={license} />
           )}
-          {activeTab === 'guru-nilai' && <GuruPenilaianPanel store={store} />}
+          {activeTab === 'guru-dashboard' && (
+            <GuruDashboard
+              store={store}
+              onNavigate={handleNavigate}
+              onOpenPlotting={handleOpenPlotting}
+            />
+          )}
+          {activeTab === 'guru-nilai' && (
+            <GuruPenilaianPanel
+              store={store}
+              initialPlottingId={targetPlottingId}
+            />
+          )}
           {activeTab === 'guru-ekskul' && <GuruEkskulPembinaPanel store={store} />}
           {activeTab === 'wali-monitoring' && (
             <WaliMonitoringPanel
               store={store}
               onOpenLeger={handleOpenLeger}
               onOpenPrintRapor={handleOpenPrintRapor}
+              onNavigate={handleNavigate}
             />
           )}
           {activeTab === 'kartu-qr' && <CetakKartuQrSiswa store={store} />}

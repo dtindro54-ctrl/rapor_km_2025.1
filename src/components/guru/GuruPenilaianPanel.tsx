@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Send,
   Download,
@@ -11,6 +11,9 @@ import {
   Wand2,
   AlertTriangle,
   Loader2,
+  ChevronDown,
+  ChevronRight,
+  BookMarked,
 } from 'lucide-react';
 import { ERaporStore } from '../../store/useERaporStore';
 import { getApplicableTPsForClass } from '../../utils/cptpAutomation';
@@ -19,9 +22,13 @@ import { validateCsvFile } from '../../utils/securityUtils';
 
 interface GuruPenilaianPanelProps {
   store: ERaporStore;
+  initialPlottingId?: string;
 }
 
-export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
+export function GuruPenilaianPanel({
+  store,
+  initialPlottingId,
+}: GuruPenilaianPanelProps) {
   const {
     state,
     currentUser,
@@ -49,8 +56,17 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
   }, [state.plottings, state.classes, state.subjects, currentUser]);
 
   const [selectedPlottingId, setSelectedPlottingId] = useState<string>(
-    myPlottings[0]?.id ?? ''
+    initialPlottingId && myPlottings.some((p) => p.id === initialPlottingId)
+      ? initialPlottingId
+      : myPlottings[0]?.id ?? ''
   );
+  const [showTpReference, setShowTpReference] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (initialPlottingId && myPlottings.some((p) => p.id === initialPlottingId)) {
+      setSelectedPlottingId(initialPlottingId);
+    }
+  }, [initialPlottingId, myPlottings]);
 
   // Quick Bulk Fill Assistant state
   const [quickTpId, setQuickTpId] = useState<string>('ALL');
@@ -302,93 +318,13 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
   const syncBlocked = isLocked || classStudents.length === 0 || incompleteStudents.length > 0;
 
   return (
-    <div className="space-y-6">
-      {/* Header & Multi-Mapel Selector */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-[#0d47a1] dark:text-blue-400">
-            Modul Guru Mata Pelajaran (Multi-Mapel) · {currentUser?.nama}
-          </p>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight mt-1">
-            Input Nilai Sumatif TP & Deskripsi Capaian Kompetensi
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Daftar TP otomatis tersinkron dari Master Admin. Dilengkapi asisten Isi Cepat Nilai Masal dan validasi kelengkapan sebelum sinkron ke Wali Kelas.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleDownloadTemplateCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#1e293b] border border-slate-300 dark:border-slate-600 hover:border-[#0d47a1] rounded-md transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Unduh CSV
-          </button>
-
-          <label
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
-              isLocked
-                ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 cursor-not-allowed'
-                : 'bg-white dark:bg-[#1e293b] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-[#0d47a1] cursor-pointer'
-            }`}
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Impor CSV
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              disabled={isLocked}
-              className="hidden"
-              onChange={(e) => {
-                handleImportCSV(e.target.files?.[0] ?? null);
-                e.target.value = '';
-              }}
-            />
-          </label>
-
-          <button
-            type="button"
-            disabled={isLocked}
-            onClick={handleRegenerateAllDescriptions}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#0d47a1] dark:text-blue-300 bg-[#e8f0fe] dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Susun Ulang Deskripsi
-          </button>
-
-          <button
-            type="button"
-            disabled={syncBlocked || isSendingWali}
-            onClick={() => void handleSyncToWali()}
-            title={
-              incompleteStudents.length > 0
-                ? 'Lengkapi seluruh nilai TP siswa terlebih dahulu'
-                : 'Simpan ke server & kirim nilai akhir ke Wali Kelas'
-            }
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0d47a1] hover:bg-[#09367c] disabled:bg-slate-400 dark:disabled:bg-slate-700 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap cursor-pointer"
-          >
-            {isSendingWali ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Send className="w-3.5 h-3.5" />
-            )}
-            {isSendingWali
-              ? 'Menyimpan & Mengirim...'
-              : onlineStatus.isOnline
-              ? 'Kirim / Sinkron ke Wali Kelas'
-              : 'Antrekan Kirim ke Wali (Offline)'}
-          </button>
-        </div>
-      </div>
-
-      {/* Multi-Mapel Switcher Bar */}
-      <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-lg p-5 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-          <div className="md:col-span-6">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              Pilih Mata Pelajaran & Kelas yang Diampu ({myPlottings.length} Penugasan)
+    <div className="space-y-4">
+      {/* Classic e-Rapor Kemendikdasmen 2025.1 Control & Mapel Selector Card */}
+      <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 border-t-2 border-t-[#0b5ed7] rounded-md overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+              Mapel &amp; Kelas ({myPlottings.length}):
             </label>
             <select
               value={activePlotting.id}
@@ -396,7 +332,7 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
                 setSelectedPlottingId(e.target.value);
                 setQuickTpId('ALL');
               }}
-              className="w-full px-3 py-2 text-sm font-medium border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#0d47a1]"
+              className="w-full sm:max-w-md px-3 py-1.5 text-xs font-semibold border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#0b5ed7]"
             >
               {myPlottings.map((plot) => {
                 const s = state.subjects.find((item) => item.id === plot.subjectId);
@@ -416,15 +352,81 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
             </select>
           </div>
 
-          <div className="md:col-span-6 flex flex-wrap items-center justify-between md:justify-end gap-6 text-xs pt-2 md:pt-4">
-            <div>
-              <span className="text-slate-500 dark:text-slate-400 block">
-                Status Sinkronisasi Wali Kelas
-              </span>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadTemplateCSV}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:border-[#0b5ed7] rounded transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Unduh CSV
+            </button>
+
+            <label
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border transition-colors whitespace-nowrap ${
+                isLocked
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 cursor-not-allowed'
+                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-[#0b5ed7] cursor-pointer'
+              }`}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Impor CSV
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                disabled={isLocked}
+                className="hidden"
+                onChange={(e) => {
+                  handleImportCSV(e.target.files?.[0] ?? null);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+
+            <button
+              type="button"
+              disabled={isLocked}
+              onClick={handleRegenerateAllDescriptions}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#0b5ed7] dark:text-blue-300 bg-[#e7f1ff] dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 disabled:opacity-50 rounded transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Susun Deskripsi
+            </button>
+
+            <button
+              type="button"
+              disabled={syncBlocked || isSendingWali}
+              onClick={() => void handleSyncToWali()}
+              title={
+                incompleteStudents.length > 0
+                  ? 'Lengkapi seluruh nilai TP siswa terlebih dahulu'
+                  : 'Simpan ke server & kirim nilai akhir ke Wali Kelas'
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0b5ed7] hover:bg-[#084298] disabled:bg-slate-400 dark:disabled:bg-slate-700 disabled:cursor-not-allowed rounded transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {isSendingWali ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              {isSendingWali
+                ? 'Menyimpan & Mengirim...'
+                : onlineStatus.isOnline
+                ? 'Kirim / Sinkron ke Wali Kelas'
+                : 'Antrekan Kirim ke Wali (Offline)'}
+            </button>
+          </div>
+        </div>
+
+        {/* Status Summary Strip + Collapsible TP Reference Toggle */}
+        <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-500 dark:text-slate-400">Status Wali:</span>
               {pendingQueueItem ? (
-                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-400 mt-0.5">
+                <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-400">
                   <Clock className="w-3.5 h-3.5" />
-                  Menunggu Koneksi (Antrean Kirim ·{' '}
+                  Antrean Offline (
                   {new Date(pendingQueueItem.queuedAt).toLocaleTimeString('id-ID', {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -432,80 +434,88 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
                   )
                 </span>
               ) : allSynced ? (
-                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   Terkirim ke Wali Kelas
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-400 mt-0.5">
+                <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-400">
                   <Clock className="w-3.5 h-3.5" />
                   Draft — Belum Dikirim
                 </span>
               )}
             </div>
 
-            <div>
-              <span className="text-slate-500 dark:text-slate-400 block">Status Kunci Admin</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-500 dark:text-slate-400">Kunci Admin:</span>
               {isLocked ? (
-                <span className="inline-flex items-center gap-1.5 font-semibold text-red-700 dark:text-red-400 mt-0.5">
+                <span className="inline-flex items-center gap-1 font-semibold text-red-700 dark:text-red-400">
                   <Lock className="w-3.5 h-3.5" />
-                  Nilai Dikunci Admin
+                  Terkunci
                 </span>
               ) : (
-                <span className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block">
-                  Terbuka (Dapat Diubah)
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  Terbuka
                 </span>
               )}
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowTpReference((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0b5ed7] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+          >
+            <BookMarked className="w-3.5 h-3.5" />
+            <span>
+              Referensi TP ({daftarTP.length} TP · {activeClass?.fase ?? masterCP?.fase ?? 'Fase'})
+            </span>
+            {showTpReference ? (
+              <ChevronDown className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5" />
+            )}
+          </button>
         </div>
 
-        {/* Synchronized Master TP Reference Strip */}
-        <div className="pt-4 border-t border-slate-200 dark:border-slate-700">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              Tujuan Pembelajaran (TP) Tersinkron dari Master Admin — {activeSubject?.nama}
-            </h2>
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-              {masterCP?.fase ?? 'Fase D'} · {daftarTP.length} TP Aktif
-            </span>
+        {/* Collapsible Master TP Reference Drawer */}
+        {showTpReference && (
+          <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
+            {daftarTP.length === 0 ? (
+              <p className="text-xs text-amber-700 dark:text-amber-400">
+                Master TP untuk mata pelajaran ini belum diisi oleh Admin Sekolah.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                {daftarTP.map((tp) => (
+                  <div
+                    key={tp.id}
+                    className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 rounded px-3 py-2"
+                  >
+                    <span className="font-mono font-semibold text-[#0b5ed7] dark:text-blue-400">
+                      {tp.kode}
+                    </span>
+                    <span className="text-slate-400 mx-1.5">·</span>
+                    <span className="text-slate-700 dark:text-slate-300">{tp.deskripsi}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-          {daftarTP.length === 0 ? (
-            <p className="text-xs text-amber-700 dark:text-amber-400">
-              Master TP untuk mata pelajaran ini belum diisi oleh Admin Sekolah.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-              {daftarTP.map((tp) => (
-                <div
-                  key={tp.id}
-                  className="bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2"
-                >
-                  <span className="font-mono font-semibold text-[#0d47a1] dark:text-blue-400">
-                    {tp.kode}
-                  </span>
-                  <span className="text-slate-400 mx-1.5">·</span>
-                  <span className="text-slate-700 dark:text-slate-300">{tp.deskripsi}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        )}
       </section>
 
       {/* Asisten Isi Cepat Nilai Masal */}
       {daftarTP.length > 0 && (
-        <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <Wand2 className="w-4 h-4 text-[#0d47a1] dark:text-blue-400 shrink-0" />
-            <div>
-              <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Asisten Isi Cepat Nilai Masal
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Isi kolom kosong atau terapkan angka target ke seluruh siswa dalam satu klik.
-              </p>
-            </div>
+        <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-md px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Wand2 className="w-4 h-4 text-[#0b5ed7] dark:text-blue-400 shrink-0" />
+            <span className="text-xs font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+              Isi Cepat Nilai Masal
+            </span>
+            <span className="hidden sm:inline text-xs text-slate-500 dark:text-slate-400">
+              · Terapkan target nilai ke kolom kosong atau seluruh siswa
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -513,7 +523,7 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
               disabled={isLocked}
               value={quickTpId}
               onChange={(e) => setQuickTpId(e.target.value)}
-              className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             >
               <option value="ALL">Semua TP ({daftarTP.length} kolom)</option>
               {daftarTP.map((tp) => (
@@ -531,25 +541,25 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
               value={quickScore}
               onChange={(e) => setQuickScore(e.target.value)}
               placeholder="85"
-              className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums text-center border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums text-center border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
 
             <button
               type="button"
               disabled={isLocked}
               onClick={() => handleQuickFill('empty-only')}
-              className="px-3 py-1.5 text-xs font-semibold text-[#0d47a1] dark:text-blue-300 bg-[#e8f0fe] dark:bg-blue-950/70 hover:bg-blue-100 dark:hover:bg-blue-900/70 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
+              className="px-3 py-1.5 text-xs font-semibold text-[#0b5ed7] dark:text-blue-300 bg-[#e7f1ff] dark:bg-blue-950/70 hover:bg-blue-100 dark:hover:bg-blue-900/70 disabled:opacity-50 rounded whitespace-nowrap cursor-pointer"
             >
-              Terapkan ke Kolom Kosong
+              Isi Kolom Kosong
             </button>
 
             <button
               type="button"
               disabled={isLocked}
               onClick={() => handleQuickFill('all')}
-              className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0d47a1] hover:bg-[#09367c] disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
+              className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0b5ed7] hover:bg-[#084298] disabled:opacity-50 rounded whitespace-nowrap cursor-pointer"
             >
-              Terapkan ke Semua Siswa
+              Terapkan Semua
             </button>
           </div>
         </section>
@@ -557,34 +567,34 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
 
       {/* Incomplete Validation Alert */}
       {incompleteStudents.length > 0 && (
-        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-md px-4 py-3 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
           <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
           <div>
             <p className="font-semibold">
-              Tombol "Kirim ke Wali Kelas" diblokir sementara ({incompleteStudents.length} siswa belum lengkap nilai TP-nya):
+              Tombol "Kirim ke Wali Kelas" menunggu kelengkapan ({incompleteStudents.length} siswa belum lengkap nilai TP-nya):
             </p>
             <p className="mt-0.5 leading-relaxed">
               {incompleteStudents.map((s) => s.nama).join(', ')}. Lengkapi kolom kosong secara manual atau gunakan tombol{' '}
-              <strong>"Terapkan ke Kolom Kosong"</strong> di atas.
+              <strong>"Isi Kolom Kosong"</strong> di atas.
             </p>
           </div>
         </div>
       )}
 
       {/* Main Sumatif Grading Matrix */}
-      <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 border-t-2 border-t-[#0b5ed7] rounded-md overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
               Lembar Nilai Sumatif Kelas {activeClass?.nama} — {activeSubject?.nama}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Rentang 0–100 · Kolom berwarna merah muda lembut menandakan nilai &lt; 70 (Perlu Bimbingan{belowThresholdCount > 0 ? ` · ${belowThresholdCount} entri` : ''})
+              Rentang 0–100 · Kolom merah muda = nilai &lt; 70 (Perlu Bimbingan{belowThresholdCount > 0 ? ` · ${belowThresholdCount} entri` : ''})
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
             {cloudSyncStatus === 'saving' ? (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0d47a1] dark:text-blue-400 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0b5ed7] dark:text-blue-400 whitespace-nowrap">
                 <Loader2 className="w-3 h-3 animate-spin" />
                 Menyimpan ke server...
               </span>
@@ -602,10 +612,10 @@ export function GuruPenilaianPanel({ store }: GuruPenilaianPanelProps) {
               type="button"
               disabled={isLocked || isSavingDraft}
               onClick={() => void handleSaveDraftCloud()}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap disabled:opacity-50 transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded cursor-pointer whitespace-nowrap disabled:opacity-50 transition-colors ${
                 activePlotting && unsavedGradeClassIds.includes(activePlotting.classId)
                   ? 'text-amber-950 dark:text-amber-100 bg-amber-100 dark:bg-amber-900/60 border border-amber-400 dark:border-amber-600 hover:bg-amber-200 dark:hover:bg-amber-900'
-                  : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:border-[#0d47a1]'
+                  : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:border-[#0b5ed7]'
               }`}
             >
               {isSavingDraft ? (
