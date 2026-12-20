@@ -9,10 +9,11 @@ import {
   FileSpreadsheet,
   RefreshCw,
   Users,
-  ArrowRight,
   Award,
   CalendarCheck2,
   ShieldCheck,
+  BookOpen,
+  XCircle,
 } from 'lucide-react';
 import { ERaporStore, getAccessibleClassesForUser } from '../../store/useERaporStore';
 
@@ -107,258 +108,372 @@ export function WaliMonitoringPanel({
     [state.syncQueue, selectedClassId]
   );
 
+  const isSmk = state.school.jenjang === 'SMK';
+  const bannerTone = isSmk
+    ? 'bg-[#143a6b] dark:bg-[#13325b]'
+    : 'bg-[#6c8299] dark:bg-[#243a4f]';
+
+  const hasWaliRecords = useMemo(() => {
+    const studentIds = new Set(classStudents.map((s) => s.id));
+    return state.waliRecords.some((r) => studentIds.has(r.studentId));
+  }, [state.waliRecords, classStudents]);
+
   if (!activeClass) {
     return (
-      <div className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 border-t-2 border-t-[#0b5ed7] rounded-md p-10 text-center space-y-2">
-        <ClipboardCheck className="w-9 h-9 text-slate-400 mx-auto" />
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-          Belum Ada Rombel untuk Monitoring Wali Kelas
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-          {state.school.jenjang === 'PAUD'
-            ? 'Satuan pendidikan jenjang PAUD menggunakan menu "Rapor Narasi PAUD" untuk penilaian perkembangan anak.'
-            : 'Hubungi Admin Sekolah untuk mengunggah data peserta didik dan menugaskan rombel binaan Anda.'}
-        </p>
+      <div className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded overflow-hidden shadow-2xs">
+        <div className={`${bannerTone} text-white px-4 py-2.5`}>
+          <h2 className="text-xs font-bold uppercase tracking-wide">Dashboard Wali Kelas</h2>
+        </div>
+        <div className="p-10 text-center space-y-2">
+          <ClipboardCheck className="w-9 h-9 text-slate-400 mx-auto" />
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Belum Ada Rombel untuk Monitoring Wali Kelas
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+            {state.school.jenjang === 'PAUD'
+              ? 'Satuan pendidikan jenjang PAUD menggunakan menu "Rapor Narasi PAUD" untuk penilaian perkembangan anak.'
+              : 'Hubungi Admin Sekolah untuk mengunggah data peserta didik dan menugaskan rombel binaan Anda.'}
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-5">
-      {/* 4 Official e-Rapor Kemendikdasmen 2025.1 Colored Info Boxes */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* Box 1: Peserta Didik Kelas Binaan */}
-        <div className="bg-[#0284c7] text-white rounded-md overflow-hidden flex flex-col">
-          <div className="p-4 flex items-start justify-between gap-3 flex-1">
-            <div className="min-w-0">
-              <p className="text-3xl font-bold font-mono tabular-nums leading-none">
-                {classStudents.length}
-              </p>
-              <p className="text-xs font-semibold mt-2">
-                Peserta Didik · Kelas {activeClass.nama}
-              </p>
-              <p className="text-[11px] text-sky-100 mt-0.5 truncate">
-                {classSubjects.length} Mata Pelajaran · {activeClass.fase}
-              </p>
-            </div>
-            <Users className="w-10 h-10 text-white/25 shrink-0" />
+      {/* ROW 1: Official e-Rapor 2025.1 Welcome Banner (SMA Gambar 180 / SMK Gambar 290) */}
+      <div
+        className={`${bannerTone} text-white rounded px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs`}
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-6 h-6 text-white" />
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate?.('wali-absensi')}
-            className="w-full px-4 py-2 bg-black/15 hover:bg-black/25 text-[11px] font-semibold flex items-center justify-between transition-colors cursor-pointer"
-          >
-            <span>Absensi &amp; Kenaikan Kelas</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold leading-snug">
+              Selamat Datang di Halaman Wali Kelas, Aplikasi e-Rapor {state.school.jenjang}
+            </h2>
+            <p className="text-xs text-white/90 mt-0.5 leading-relaxed">
+              Anda sedang Login Sebagai Wali Kelas{' '}
+              <span className="font-semibold">{activeClass.nama}</span> pada{' '}
+              <span className="font-semibold">{state.school.namaSekolah}</span>, Semester{' '}
+              <span className="font-mono">
+                {state.school.tahunAjaran} {state.school.semester}
+              </span>
+            </p>
+          </div>
         </div>
 
-        {/* Box 2: Progres Nilai Masuk */}
-        <div className="bg-[#16a34a] text-white rounded-md overflow-hidden flex flex-col">
-          <div className="p-4 flex items-start justify-between gap-3 flex-1">
-            <div className="min-w-0">
-              <p className="text-3xl font-bold font-mono tabular-nums leading-none">
-                {completionPct}%
-              </p>
-              <p className="text-xs font-semibold mt-2">Progres Nilai Masuk</p>
-              <p className="text-[11px] text-emerald-100 mt-0.5 truncate font-mono tabular-nums">
-                {syncedCells} dari {totalCells} entri terkirim
-              </p>
-            </div>
-            <ClipboardCheck className="w-10 h-10 text-white/25 shrink-0" />
-          </div>
-          <button
-            type="button"
-            onClick={() => onOpenLeger(selectedClassId)}
-            className="w-full px-4 py-2 bg-black/15 hover:bg-black/25 text-[11px] font-semibold flex items-center justify-between transition-colors cursor-pointer"
+        <div className="flex items-center gap-2 shrink-0">
+          <label className="text-xs font-semibold text-white/90 whitespace-nowrap">
+            Rombel:
+          </label>
+          <select
+            value={selectedClassId}
+            onChange={(e) => setSelectedClassId(e.target.value)}
+            className="px-3 py-1.5 text-xs font-semibold border border-white/25 rounded bg-[#3b434c] text-white focus:outline-none focus:border-white cursor-pointer"
           >
-            <span>Lihat Leger Nilai Kelas</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Box 3: Status Kirim Final ke Admin */}
-        <div className="bg-[#d97706] text-white rounded-md overflow-hidden flex flex-col">
-          <div className="p-4 flex items-start justify-between gap-3 flex-1">
-            <div className="min-w-0">
-              <p className="text-xl font-bold leading-snug">
-                {pendingFinalQueue
-                  ? 'Antrean Offline'
-                  : activeClass.isFinalSentToAdmin
-                  ? 'Sudah Dikirim'
-                  : 'Belum Dikirim'}
-              </p>
-              <p className="text-xs font-semibold mt-2">Status Kirim Final Admin</p>
-              <p className="text-[11px] text-amber-100 mt-0.5 truncate">
-                {pendingFinalQueue
-                  ? `Menunggu koneksi (${new Date(pendingFinalQueue.queuedAt).toLocaleTimeString('id-ID', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })})`
-                  : activeClass.isFinalSentToAdmin
-                  ? 'Rekap final diterima Admin'
-                  : 'Kirim jika seluruh nilai lengkap'}
-              </p>
-            </div>
-            {activeClass.isFinalSentToAdmin ? (
-              <CheckCircle2 className="w-10 h-10 text-white/25 shrink-0" />
-            ) : (
-              <Clock className="w-10 h-10 text-white/25 shrink-0" />
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate?.('wali-ekskul-p5')}
-            className="w-full px-4 py-2 bg-black/15 hover:bg-black/25 text-[11px] font-semibold flex items-center justify-between transition-colors cursor-pointer"
-          >
-            <span>Input Ekskul &amp; P5</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Box 4: Otorisasi Kunci & Cetak Rapor */}
-        <div className="bg-[#0b5ed7] text-white rounded-md overflow-hidden flex flex-col">
-          <div className="p-4 flex items-start justify-between gap-3 flex-1">
-            <div className="min-w-0">
-              <p className="text-xl font-bold leading-snug">
-                {activeClass.isLockedByAdmin ? 'Terkunci Siap Cetak' : 'Masa Input Aktif'}
-              </p>
-              <p className="text-xs font-semibold mt-2">Otorisasi Kunci Admin</p>
-              <p className="text-[11px] text-blue-100 mt-0.5 truncate">
-                Wali Kelas: {activeClass.waliKelasNama}
-              </p>
-            </div>
-            {activeClass.isLockedByAdmin ? (
-              <Lock className="w-10 h-10 text-white/25 shrink-0" />
-            ) : (
-              <ShieldCheck className="w-10 h-10 text-white/25 shrink-0" />
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => onOpenPrintRapor(selectedClassId)}
-            className="w-full px-4 py-2 bg-black/15 hover:bg-black/25 text-[11px] font-semibold flex items-center justify-between transition-colors cursor-pointer"
-          >
-            <span>Pratinjau &amp; Cetak Rapor</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+            {nonPaudClasses.map((c) => (
+              <option key={c.id} value={c.id}>
+                Kelas {c.nama} ({c.jenjang} · {c.fase})
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
-      {/* Classic e-Rapor Kemendikdasmen Toolbar Card */}
-      <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 border-t-2 border-t-[#0b5ed7] rounded-md px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
-              Rombel Binaan:
-            </label>
-            <select
-              value={selectedClassId}
-              onChange={(e) => setSelectedClassId(e.target.value)}
-              className="px-3 py-1.5 text-xs font-semibold border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#0b5ed7]"
-            >
-              {nonPaudClasses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Kelas {c.nama} ({c.jenjang} · {c.fase})
-                </option>
-              ))}
-            </select>
+      {/* ROW 2: REKAP DATA KELAS (Official Vibrant Colored Cards) + AKSI CEPAT WALI KELAS */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {/* Left 8 Cols: REKAP DATA ROMBEL */}
+        <section className="lg:col-span-8 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded overflow-hidden shadow-2xs flex flex-col">
+          <div
+            className={`${bannerTone} text-white px-4 py-2.5 flex items-center justify-between gap-2`}
+          >
+            <h3 className="text-xs font-bold uppercase tracking-wide">
+              Rekap Data Kelas {activeClass.nama}
+            </h3>
+            <span className="text-[11px] text-white/85 truncate">
+              Wali Kelas: {activeClass.waliKelasNama}
+            </span>
           </div>
-          {onNavigate && (
-            <div className="hidden xl:flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-slate-700">
+
+          <div className="p-4 grid grid-cols-2 sm:grid-cols-3 gap-3.5 flex-1">
+            {/* Tile 1: Siswa (Purple) */}
+            <button
+              type="button"
+              onClick={() => onNavigate?.('wali-absensi')}
+              className="bg-[#7c3aed] hover:bg-[#6d28d9] text-white rounded p-3.5 text-left flex items-center justify-between gap-2 shadow-2xs transition-colors cursor-pointer"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white/95 truncate">Siswa Binaan</p>
+                <p className="text-2xl font-bold font-mono tabular-nums mt-1 leading-none">
+                  {classStudents.length}
+                </p>
+              </div>
+              <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5 text-white" />
+              </div>
+            </button>
+
+            {/* Tile 2: Progres Nilai (Emerald) */}
+            <button
+              type="button"
+              onClick={() => onOpenLeger(selectedClassId)}
+              className="bg-[#19b86b] hover:bg-[#159e5c] text-white rounded p-3.5 text-left flex items-center justify-between gap-2 shadow-2xs transition-colors cursor-pointer"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white/95 truncate">Nilai Masuk</p>
+                <p className="text-2xl font-bold font-mono tabular-nums mt-1 leading-none">
+                  {completionPct}%
+                </p>
+              </div>
+              <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                <ClipboardCheck className="w-5 h-5 text-white" />
+              </div>
+            </button>
+
+            {/* Tile 3: Mata Pelajaran (Coral Red) */}
+            <button
+              type="button"
+              onClick={() => onOpenLeger(selectedClassId)}
+              className="bg-[#ef4444] hover:bg-[#dc2626] text-white rounded p-3.5 text-left flex items-center justify-between gap-2 shadow-2xs transition-colors cursor-pointer"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white/95 truncate">Mapel Kelas</p>
+                <p className="text-2xl font-bold font-mono tabular-nums mt-1 leading-none">
+                  {classSubjects.length}
+                </p>
+              </div>
+              <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                <BookOpen className="w-5 h-5 text-white" />
+              </div>
+            </button>
+
+            {/* Tile 4: Entri Terkirim (Royal Blue) */}
+            <div className="bg-[#3b69c8] text-white rounded p-3.5 text-left flex items-center justify-between gap-2 shadow-2xs">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white/95 truncate">Entri Terkirim</p>
+                <p className="text-lg font-bold font-mono tabular-nums mt-1 leading-none">
+                  {syncedCells}/{totalCells}
+                </p>
+              </div>
+              <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5 text-white" />
+              </div>
+            </div>
+
+            {/* Tile 5: Kirim Final Admin (Warm Orange) */}
+            <button
+              type="button"
+              onClick={() => onNavigate?.('wali-ekskul-p5')}
+              className="bg-[#f39c12] hover:bg-[#d9880b] text-white rounded p-3.5 text-left flex items-center justify-between gap-2 shadow-2xs transition-colors cursor-pointer"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white/95 truncate">Kirim Final</p>
+                <p className="text-sm font-bold mt-1 leading-snug truncate">
+                  {pendingFinalQueue
+                    ? 'Antrean Offline'
+                    : activeClass.isFinalSentToAdmin
+                    ? 'Sudah Dikirim'
+                    : 'Belum Dikirim'}
+                </p>
+              </div>
+              <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                <Clock className="w-5 h-5 text-white" />
+              </div>
+            </button>
+
+            {/* Tile 6: Kunci Admin (Steel Blue-Gray) */}
+            <div className="bg-[#6c8299] text-white rounded p-3.5 text-left flex items-center justify-between gap-2 shadow-2xs">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white/95 truncate">Status Kunci</p>
+                <p className="text-sm font-bold mt-1 leading-snug truncate">
+                  {activeClass.isLockedByAdmin ? 'Terkunci' : 'Masa Input'}
+                </p>
+              </div>
+              <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                {activeClass.isLockedByAdmin ? (
+                  <Lock className="w-5 h-5 text-white" />
+                ) : (
+                  <ShieldCheck className="w-5 h-5 text-white" />
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Right 4 Cols: AKSI CEPAT WALI KELAS (Red & Dark Navy Official Cards) */}
+        <section className="lg:col-span-4 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded overflow-hidden shadow-2xs flex flex-col">
+          <div className={`${bannerTone} text-white px-4 py-2.5`}>
+            <h3 className="text-xs font-bold uppercase tracking-wide">Aksi Cepat Wali Kelas</h3>
+          </div>
+
+          <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+            <div className="space-y-3">
+              {/* Official Red-Coral Card: Pratinjau & Cetak Rapor */}
               <button
                 type="button"
-                onClick={() => onNavigate('wali-ekskul-p5')}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-[#0b5ed7] dark:hover:text-blue-400 transition-colors whitespace-nowrap cursor-pointer"
+                onClick={() => onOpenPrintRapor(selectedClassId)}
+                className="w-full bg-[#f44353] hover:bg-[#df3645] text-white rounded px-4 py-3.5 flex items-center justify-between gap-3 transition-colors shadow-2xs cursor-pointer"
               >
-                <Award className="w-3.5 h-3.5" />
-                Ekskul &amp; P5
+                <div className="text-left min-w-0">
+                  <p className="text-xs font-bold leading-snug">Pratinjau &amp; Cetak Rapor</p>
+                  <p className="text-[11px] text-white/90 mt-0.5 truncate">
+                    Rapor Resmi Kelas {activeClass.nama}
+                  </p>
+                </div>
+                <div className="w-8 h-8 rounded bg-white/20 flex items-center justify-center shrink-0">
+                  <Printer className="w-4 h-4 text-white" />
+                </div>
               </button>
+
+              {/* Official Dark Navy Card: Kirim Final ke Admin */}
               <button
                 type="button"
-                onClick={() => onNavigate('wali-absensi')}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-[#0b5ed7] dark:hover:text-blue-400 transition-colors whitespace-nowrap cursor-pointer"
+                disabled={activeClass.isLockedByAdmin}
+                onClick={() => sendClassFinalToAdmin(selectedClassId)}
+                className="w-full bg-[#22364a] hover:bg-[#182838] disabled:opacity-55 text-white rounded px-4 py-3.5 flex items-center justify-between gap-3 transition-colors shadow-2xs cursor-pointer"
               >
-                <CalendarCheck2 className="w-3.5 h-3.5" />
-                Absensi &amp; Catatan
+                <div className="text-left min-w-0">
+                  <p className="text-xs font-bold leading-snug">
+                    {!onlineStatus.isOnline
+                      ? 'Antrekan Kirim Final (Offline)'
+                      : activeClass.isFinalSentToAdmin
+                      ? 'Kirim Ulang Final ke Admin'
+                      : 'Kirim Final ke Admin'}
+                  </p>
+                  <p className="text-[11px] text-slate-300 mt-0.5 truncate">
+                    {pendingFinalQueue
+                      ? `Antrean (${new Date(pendingFinalQueue.queuedAt).toLocaleTimeString('id-ID', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })})`
+                      : activeClass.isLockedByAdmin
+                      ? 'Kelas sudah dikunci Admin'
+                      : 'Kirim rekap final untuk verifikasi'}
+                  </p>
+                </div>
+                <div className="w-8 h-8 rounded bg-white/15 flex items-center justify-center shrink-0">
+                  <Send className="w-4 h-4 text-white" />
+                </div>
               </button>
             </div>
-          )}
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={isRefreshing || !onlineStatus.isOnline}
-            onClick={async () => {
-              setIsRefreshing(true);
-              try {
-                await refreshFromCloud();
-              } finally {
-                setIsRefreshing(false);
-              }
-            }}
-            title="Tarik ulang nilai terbaru dari server cloud"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:border-[#0b5ed7] disabled:opacity-50 rounded whitespace-nowrap cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            {isRefreshing ? 'Memuat...' : 'Segarkan Nilai'}
-          </button>
+            {/* Secondary Shortcut Buttons */}
+            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100 dark:border-slate-700/80">
+              <button
+                type="button"
+                onClick={() => onNavigate?.('wali-ekskul-p5')}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-colors cursor-pointer"
+              >
+                <Award className="w-3.5 h-3.5 text-[#5c7a99]" />
+                <span>Ekskul &amp; P5</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate?.('wali-absensi')}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-colors cursor-pointer"
+              >
+                <CalendarCheck2 className="w-3.5 h-3.5 text-[#5c7a99]" />
+                <span>Absensi &amp; Catatan</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenLeger(selectedClassId)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:border-[#0b5ed7] rounded whitespace-nowrap cursor-pointer"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            Leger Kelas
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenPrintRapor(selectedClassId)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:border-[#0b5ed7] rounded whitespace-nowrap cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Pratinjau Rapor
-          </button>
-
-          <button
-            type="button"
-            disabled={activeClass.isLockedByAdmin}
-            onClick={() => sendClassFinalToAdmin(selectedClassId)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0b5ed7] hover:bg-[#084298] disabled:opacity-50 rounded transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" />
-            {!onlineStatus.isOnline
-              ? 'Antrekan Kirim Final (Offline)'
-              : activeClass.isFinalSentToAdmin
-              ? 'Kirim Ulang Final ke Admin'
-              : 'Kirim Final ke Admin'}
-          </button>
-        </div>
-      </section>
-
-      {/* Subject Teacher Sync Status Matrix */}
-      <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 border-t-2 border-t-[#0b5ed7] rounded-md overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      {/* ROW 3: STATUS KERJA WALI KELAS + Matriks Kelengkapan Nilai Siswa (Gambar 290-291) */}
+      <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded overflow-hidden shadow-2xs">
+        <div
+          className={`${bannerTone} text-white px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2`}
+        >
           <div>
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
-              Matriks Kelengkapan Nilai Siswa — Kelas {activeClass.nama}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Angka biru = sudah disinkronkan Guru Mapel · Angka kuning (Draft) = sudah diisi tetapi belum dikirim ke Wali Kelas.
+            <h3 className="text-xs font-bold uppercase tracking-wide">
+              Status Kerja &amp; Matriks Kelengkapan Nilai — Kelas {activeClass.nama}
+            </h3>
+            <p className="text-[11px] text-white/85 mt-0.5">
+              {classStudents.length} Siswa · {classSubjects.length} Mata Pelajaran · Angka hijau =
+              sudah disinkronkan Guru Mapel · Angka oranye = Draft
             </p>
           </div>
-          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
-            {classStudents.length} Siswa · {classSubjects.length} Mapel
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={isRefreshing || !onlineStatus.isOnline}
+              onClick={async () => {
+                setIsRefreshing(true);
+                try {
+                  await refreshFromCloud();
+                } finally {
+                  setIsRefreshing(false);
+                }
+              }}
+              title="Tarik ulang nilai terbaru dari server"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-white/15 hover:bg-white/25 disabled:opacity-50 rounded whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>{isRefreshing ? 'Memuat...' : 'Segarkan Nilai'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenLeger(selectedClassId)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#22364a] hover:bg-[#182838] rounded whitespace-nowrap cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Leger Kelas</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Official 2025.1 Status Kerja Wali Kelas Checklist Strip */}
+        <div className="px-4 py-3 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-700 grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+          {[
+            {
+              label: 'Kelengkapan Nilai Mata Pelajaran',
+              done: completionPct === 100 && totalCells > 0,
+              pct: completionPct,
+            },
+            {
+              label: 'Input Kehadiran, Ekskul & Catatan Wali',
+              done: hasWaliRecords,
+              pct: hasWaliRecords ? 100 : 0,
+            },
+            {
+              label: 'Kirim Rekap Final Kelas ke Admin',
+              done: Boolean(activeClass.isFinalSentToAdmin),
+              pct: activeClass.isFinalSentToAdmin ? 100 : 0,
+            },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className="flex items-center justify-between gap-2 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded px-3 py-2"
+            >
+              <span className="font-medium text-slate-700 dark:text-slate-200 truncate">
+                {item.label}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                  item.done
+                    ? 'bg-[#19b86b] text-white'
+                    : 'bg-[#dc3545] text-white'
+                }`}
+              >
+                {item.done ? (
+                  <CheckCircle2 className="w-3 h-3" />
+                ) : (
+                  <XCircle className="w-3 h-3" />
+                )}
+                {item.pct.toFixed(0)}%
+              </span>
+            </div>
+          ))}
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/60 text-slate-700 dark:text-slate-300">
+              <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300">
                 <th className="py-2.5 px-3 font-semibold w-10 text-center">No</th>
                 <th className="py-2.5 px-3 font-semibold min-w-[180px]">Nama Peserta Didik</th>
                 {classSubjects.map((s) => (
@@ -389,7 +504,7 @@ export function WaliMonitoringPanel({
                   return (
                     <tr
                       key={stu.id}
-                      className="hover:bg-[#e7f1ff]/40 dark:hover:bg-slate-800/40"
+                      className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
                     >
                       <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         {idx + 1}
@@ -420,12 +535,12 @@ export function WaliMonitoringPanel({
                             className="py-2.5 px-2 text-center font-mono tabular-nums"
                           >
                             {isSynced ? (
-                              <span className="font-semibold text-[#0b5ed7] dark:text-blue-400">
+                              <span className="font-semibold text-[#19b86b] dark:text-emerald-400">
                                 {g!.nilaiAkhir}
                               </span>
                             ) : hasDraftScore ? (
                               <span
-                                className="text-amber-700 dark:text-amber-400 text-[11px] font-medium"
+                                className="text-[#d97706] dark:text-amber-400 text-[11px] font-medium"
                                 title="Nilai sudah diinput Guru Mapel, menunggu Guru menekan tombol Kirim / Sinkron ke Wali Kelas"
                               >
                                 {g!.nilaiAkhir} (Draft)
@@ -442,8 +557,8 @@ export function WaliMonitoringPanel({
                         <span
                           className={
                             doneCount === classSubjects.length
-                              ? 'font-semibold text-emerald-700 dark:text-emerald-400'
-                              : 'font-semibold text-amber-700 dark:text-amber-400'
+                              ? 'inline-block px-2 py-0.5 rounded bg-[#19b86b] text-white text-[11px] font-semibold'
+                              : 'inline-block px-2 py-0.5 rounded bg-[#f39c12] text-white text-[11px] font-semibold'
                           }
                         >
                           {doneCount}/{classSubjects.length}

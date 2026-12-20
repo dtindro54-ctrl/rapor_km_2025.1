@@ -45,8 +45,15 @@ export interface LicenseRegistryState {
 }
 
 const SUPER_ADMIN_SALT = 'ERAPOR_PELITA_BANGSA_SUPERADMIN_V1';
-// Default Super Admin credential: "PELITA2026" (can be changed inside Panel Super Admin)
-const DEFAULT_SUPER_ADMIN_RAW = 'PELITA2026';
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 export async function hashSuperAdminPin(pin: string): Promise<string> {
   return computeSha256Hex(`${SUPER_ADMIN_SALT}::${pin.trim()}`);
@@ -56,13 +63,11 @@ export async function verifySuperAdminPin(
   pinInput: string,
   customHash?: string
 ): Promise<boolean> {
-  if (!pinInput.trim()) return false;
-  const inputHash = await hashSuperAdminPin(pinInput);
-  if (customHash) {
-    return inputHash === customHash;
-  }
-  const defaultHash = await hashSuperAdminPin(DEFAULT_SUPER_ADMIN_RAW);
-  return inputHash === defaultHash;
+  const normalizedPin = pinInput.trim();
+  const normalizedHash = customHash?.trim();
+  if (!normalizedPin || !normalizedHash) return false;
+  const inputHash = await hashSuperAdminPin(normalizedPin);
+  return constantTimeEqual(inputHash, normalizedHash);
 }
 
 export function normalizeNpsnKey(npsn: string): string {

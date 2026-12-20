@@ -406,6 +406,18 @@ export async function parseGtkSpreadsheetFile(
   const lowerName = file.name.toLowerCase();
   let rawObjects: Record<string, unknown>[] = [];
 
+  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const sanitizeRowObject = (row: Record<string, unknown>): Record<string, unknown> => {
+    const clean = Object.create(null) as Record<string, unknown>;
+    if (!row || typeof row !== 'object') return clean;
+    for (const [key, value] of Object.entries(row)) {
+      if (!FORBIDDEN_KEYS.has(key)) {
+        clean[key] = value;
+      }
+    }
+    return clean;
+  };
+
   if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
     const buffer = await file.arrayBuffer();
     const workbook = XLSX.read(buffer, { type: 'array' });
@@ -414,7 +426,9 @@ export async function parseGtkSpreadsheetFile(
       return { rows: [], warning: 'Workbook Excel tidak memiliki sheet aktif.' };
     }
     const sheet = workbook.Sheets[firstSheetName];
-    rawObjects = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+    rawObjects = XLSX.utils
+      .sheet_to_json<Record<string, unknown>>(sheet, { defval: '' })
+      .map(sanitizeRowObject);
   } else {
     const text = await file.text();
     const parsed = Papa.parse<Record<string, unknown>>(text, {
@@ -422,7 +436,7 @@ export async function parseGtkSpreadsheetFile(
       skipEmptyLines: 'greedy',
       transformHeader: (h) => h.replace(/^\uFEFF/, '').trim(),
     });
-    rawObjects = parsed.data ?? [];
+    rawObjects = (parsed.data ?? []).map(sanitizeRowObject);
   }
 
   if (rawObjects.length === 0) {

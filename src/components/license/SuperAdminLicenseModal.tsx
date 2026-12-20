@@ -20,6 +20,7 @@ import {
   LicenseStatus,
   normalizeNpsnKey,
 } from '../../utils/licenseConfig';
+import { isSafeRasterImageDataUrl } from '../../utils/securityUtils';
 
 interface SuperAdminLicenseModalProps {
   license: LicenseManager;
@@ -446,12 +447,18 @@ export function SuperAdminLicenseModal({ license }: SuperAdminLicenseModalProps)
                                   <p className="font-mono text-slate-500 dark:text-slate-400">
                                     WA: {rec.lastSubmission.noWaSekolah}
                                   </p>
-                                  {rec.lastSubmission.buktiTransferDataUrl && (
+                                  {isSafeRasterImageDataUrl(
+                                    rec.lastSubmission.buktiTransferDataUrl
+                                  ) && (
                                     <button
                                       type="button"
                                       onClick={() =>
                                         setPreviewProofUrl(
-                                          rec.lastSubmission?.buktiTransferDataUrl ?? null
+                                          isSafeRasterImageDataUrl(
+                                            rec.lastSubmission?.buktiTransferDataUrl
+                                          )
+                                            ? rec.lastSubmission.buktiTransferDataUrl
+                                            : null
                                         )
                                       }
                                       className="inline-flex items-center gap-1 text-[#0d47a1] dark:text-blue-400 font-semibold hover:underline cursor-pointer"
@@ -525,7 +532,7 @@ export function SuperAdminLicenseModal({ license }: SuperAdminLicenseModalProps)
             </div>
 
             {/* Proof Photo Lightbox */}
-            {previewProofUrl && (
+            {previewProofUrl && isSafeRasterImageDataUrl(previewProofUrl) && (
               <div className="border border-slate-200 dark:border-slate-700 rounded-lg p-4 bg-slate-50 dark:bg-slate-900/60 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">

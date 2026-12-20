@@ -4203,7 +4203,8 @@ export function useERaporStore() {
     (
       subjectId: string,
       classId: string,
-      entries: { studentId: string; tpScores: Record<string, number> }[]
+      entries: { studentId: string; tpScores: Record<string, number> }[],
+      sourceLabel = 'Impor CSV'
     ) => {
       markGradeSubjectTouched(classId, subjectId);
       setState((prev) => {
@@ -4257,7 +4258,7 @@ export function useERaporStore() {
       });
       pushToast(
         'success',
-        `Impor CSV berhasil (${entries.length} peserta didik)`,
+        `${sourceLabel} berhasil (${entries.length} peserta didik)`,
         'Nilai Akhir dan Deskripsi Capaian Kompetensi otomatis dihitung ulang.'
       );
     },

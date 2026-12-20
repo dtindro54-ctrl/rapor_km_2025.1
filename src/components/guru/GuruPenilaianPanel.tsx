@@ -14,11 +14,13 @@ import {
   ChevronDown,
   ChevronRight,
   BookMarked,
+  Camera,
 } from 'lucide-react';
 import { ERaporStore } from '../../store/useERaporStore';
 import { getApplicableTPsForClass } from '../../utils/cptpAutomation';
 import { downloadCSV, parseCSV } from '../../utils/raporUtils';
 import { validateCsvFile } from '../../utils/securityUtils';
+import { PhotoGradeImportModal } from './PhotoGradeImportModal';
 
 interface GuruPenilaianPanelProps {
   store: ERaporStore;
@@ -73,6 +75,7 @@ export function GuruPenilaianPanel({
   const [quickScore, setQuickScore] = useState<string>('85');
   const [isSavingDraft, setIsSavingDraft] = useState<boolean>(false);
   const [isSendingWali, setIsSendingWali] = useState<boolean>(false);
+  const [photoModalOpen, setPhotoModalOpen] = useState<boolean>(false);
 
   const activePlotting =
     myPlottings.find((p) => p.id === selectedPlottingId) ?? myPlottings[0];
@@ -271,6 +274,18 @@ export function GuruPenilaianPanel({
     reader.readAsText(file);
   };
 
+  const handleApplyPhotoGrades = (
+    entries: { studentId: string; tpScores: Record<string, number> }[]
+  ) => {
+    if (!activePlotting || isLocked || entries.length === 0) return;
+    bulkImportGradesForSubject(
+      activePlotting.subjectId,
+      activePlotting.classId,
+      entries,
+      'Baca Foto Nilai'
+    );
+  };
+
   const handleSaveDraftCloud = async () => {
     if (!activePlotting || isLocked || isSavingDraft) return;
     setIsSavingDraft(true);
@@ -382,6 +397,17 @@ export function GuruPenilaianPanel({
                 }}
               />
             </label>
+
+            <button
+              type="button"
+              disabled={isLocked || classStudents.length === 0 || daftarTP.length === 0}
+              onClick={() => setPhotoModalOpen(true)}
+              title="Unggah foto daftar nilai untuk mengisi kolom nilai secara otomatis"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#19b86b] hover:bg-[#159e5c] disabled:bg-slate-400 dark:disabled:bg-slate-700 disabled:cursor-not-allowed rounded transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              Baca Foto Nilai
+            </button>
 
             <button
               type="button"
@@ -740,6 +766,17 @@ export function GuruPenilaianPanel({
           </table>
         </div>
       </section>
+
+      <PhotoGradeImportModal
+        isOpen={photoModalOpen}
+        onClose={() => setPhotoModalOpen(false)}
+        subjectName={activeSubject?.nama ?? activePlotting.subjectId}
+        className={activeClass?.nama ?? activePlotting.classId}
+        students={classStudents}
+        daftarTP={daftarTP}
+        existingGrades={subjectGrades}
+        onApplyGrades={handleApplyPhotoGrades}
+      />
     </div>
   );
 }

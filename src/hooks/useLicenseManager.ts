@@ -32,6 +32,7 @@ import {
   SchoolLicenseRecord,
   verifySuperAdminPin,
 } from '../utils/licenseConfig';
+import { isSafeRasterImageDataUrl } from '../utils/securityUtils';
 import {
   deleteCloudSchoolProfile,
   DEMO_SEED_NPSNS,
@@ -336,7 +337,9 @@ export function useLicenseManager(
           namaSekolah: data.namaSekolah || '',
           namaPengirimDana: data.namaPengirimDana || '',
           noWaSekolah: data.noWaSekolah || '',
-          buktiTransferDataUrl: data.buktiTransferDataUrl || undefined,
+          buktiTransferDataUrl: isSafeRasterImageDataUrl(data.buktiTransferDataUrl)
+            ? data.buktiTransferDataUrl
+            : undefined,
           submittedAt: data.submittedAt || new Date().toISOString(),
         };
       });
@@ -620,7 +623,7 @@ export function useLicenseManager(
           noWaSekolah: cleanWa,
           submittedAt: now,
         };
-        if (compressedProof && compressedProof.startsWith('data:image/')) {
+        if (compressedProof && isSafeRasterImageDataUrl(compressedProof)) {
           submissionPayload.buktiTransferDataUrl = compressedProof;
         }
         await setDoc(doc(db, 'licenseSubmissions', key), submissionPayload);

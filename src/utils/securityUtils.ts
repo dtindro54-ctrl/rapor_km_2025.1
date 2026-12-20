@@ -82,6 +82,19 @@ export function validateLogoFile(file: File): { valid: boolean; error?: string }
 }
 
 /**
+ * Validasi ketat Data URL khusus gambar raster (PNG/JPG/WebP) tanpa SVG.
+ */
+export function isSafeRasterImageDataUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return (
+    /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed) &&
+    trimmed.length <= 2_500_000
+  );
+}
+
+/**
  * Validasi URL/Data URL logo yang tersimpan di state atau berasal dari file Restore JSON.
  */
 export function isSafeImageDataUrl(value: unknown): value is string {
@@ -90,17 +103,20 @@ export function isSafeImageDataUrl(value: unknown): value is string {
   if (trimmed === '') return true;
 
   // Izinkan gambar raster Base64 yang aman
-  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
-    return trimmed.length <= 2_500_000;
+  if (
+    /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed) &&
+    trimmed.length <= 2_500_000
+  ) {
+    return true;
   }
 
-  // Izinkan SVG statis bawaan seeder hanya jika bebas penuh dari skrip/event handler/foreignObject
-  if (/^data:image\/svg\+xml(;utf8|,|;base64,)/i.test(trimmed)) {
-    let decoded = trimmed;
+  // Izinkan hanya SVG UTF-8 statis bawaan seeder (tolak base64 SVG untuk mencegah bypass filter skrip)
+  if (/^data:image\/svg\+xml(;utf8)?,/i.test(trimmed)) {
+    let decoded = '';
     try {
       decoded = decodeURIComponent(trimmed);
     } catch {
-      decoded = trimmed;
+      return false;
     }
     const lower = decoded.toLowerCase();
     const hasDangerousVector =
@@ -109,6 +125,10 @@ export function isSafeImageDataUrl(value: unknown): value is string {
       lower.includes('vbscript:') ||
       lower.includes('<foreignobject') ||
       lower.includes('<iframe') ||
+      lower.includes('<object') ||
+      lower.includes('<embed') ||
+      /\bxlink:href\s*=/.test(lower) ||
+      /\bhref\s*=/.test(lower) ||
       /\son[a-z]+\s*=/.test(lower);
     return !hasDangerousVector && trimmed.length <= 100_000;
   }
