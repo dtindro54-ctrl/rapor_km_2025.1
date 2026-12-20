@@ -471,8 +471,7 @@ export function LoginScreen({ store, license, isDark, onToggleTheme }: LoginScre
                 <strong className="text-white">{displayedSchoolName}</strong>
                 {!isDemoPlaceholderSchool && state.school.npsn
                   ? ` · NPSN ${state.school.npsn}`
-                  : ''}{' '}
-                · <strong className="text-amber-300">{selectedJenjang}</strong>
+                  : ''}
               </span>
               <span className="font-mono tabular-nums text-white/90 shrink-0">
                 TA {state.school.tahunAjaran} · {selectedSemester}
