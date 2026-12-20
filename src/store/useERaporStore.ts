@@ -66,7 +66,7 @@ import {
   buildJenjangWorkspaceData,
   SAMPLE_DEMO_STUDENT_NAMES,
 } from '../utils/jenjangPresetBuilder';
-import { normalizeNpsnKey } from '../utils/licenseConfig';
+import { normalizeNpsnKey, writeCachedLicense } from '../utils/licenseConfig';
 import {
   getApplicableTPsForClass,
   resolveSyncedTargetsForMaster,
@@ -857,6 +857,9 @@ export function useERaporStore() {
   latestStateRef.current = state;
 
   const lastCloudSyncSignatureRef = useRef<string>('');
+  const lastSyncedUsersSigRef = useRef<string>('');
+  const skipWaliSyncRef = useRef<boolean>(false);
+  const lastManualRefreshAtRef = useRef<number>(0);
   const lastWorkspaceSignaturesRef = useRef<Record<string, string>>({});
   const lastWrittenTimestampsRef = useRef<Record<string, string>>({});
   const recentWrittenTimestampsRef = useRef<Record<string, Set<string>>>({});
@@ -932,14 +935,21 @@ export function useERaporStore() {
   }, []);
 
   const primeCloudSignatures = useCallback(
-    (npsnKey: string, nextState: ERaporState, scopedAllowedClassIds?: Set<string>) => {
+    (
+      npsnKey: string,
+      nextState: ERaporState,
+      scopedAllowedClassIds?: Set<string>,
+      skippedWaliDoc = false
+    ) => {
       allowedSyncedClassIdsRef.current = scopedAllowedClassIds;
+      skipWaliSyncRef.current = skippedWaliDoc;
       lastCloudSyncSignatureRef.current = JSON.stringify({
         npsn: npsnKey,
         school: nextState.school,
         users: nextState.users,
         security: nextState.security,
       });
+      lastSyncedUsersSigRef.current = JSON.stringify(nextState.users);
       lastWorkspaceSignaturesRef.current = computeWorkspaceSignatures(
         npsnKey,
         nextState,
@@ -1067,7 +1077,7 @@ export function useERaporStore() {
       });
       const allowedSet = scopedIds !== null ? new Set(scopedIds) : undefined;
 
-      primeCloudSignatures(savedSession.npsn, hydratedState, allowedSet);
+      primeCloudSignatures(savedSession.npsn, hydratedState, allowedSet, Boolean(cloudRes.skippedWaliDoc));
 
       // Non-destructively restore any unsaved local grade drafts (zero Firestore reads/writes)
       // so refreshing or mobile app switching NEVER loses typed scores!
@@ -1429,14 +1439,18 @@ export function useERaporStore() {
         if (isProfileDirtyNow) {
           hadWrite = true;
           setCloudSyncStatus('saving');
+          const currentUsersSig = JSON.stringify(snapshotState.users);
+          const usersUnchanged = currentUsersSig === lastSyncedUsersSigRef.current;
           const profRes = await syncSchoolAndAccountsToCloud({
             school: snapshotState.school,
             users: snapshotState.users,
             security: snapshotState.security,
+            skipAccountIndexSync: usersUnchanged,
             onBeforeWrite: recordSelfWrite,
           });
           if (profRes.ok) {
             lastCloudSyncSignatureRef.current = currentProfileSig;
+            lastSyncedUsersSigRef.current = currentUsersSig;
             if (profRes.updatedAt) {
               recordSelfWrite('__profile__', profRes.updatedAt);
             }
@@ -1450,9 +1464,11 @@ export function useERaporStore() {
           snapshotState,
           allowedSyncedClassIdsRef.current
         );
-        const hasDirtyNonGradeSlice = Object.entries(currentSigs).some(
-          ([k, sig]) => !k.startsWith('grades__') && lastWorkspaceSignaturesRef.current[k] !== sig
-        );
+        const hasDirtyNonGradeSlice = Object.entries(currentSigs).some(([k, sig]) => {
+          if (k.startsWith('grades__')) return false;
+          if (skipWaliSyncRef.current && k.startsWith('wali__')) return false;
+          return lastWorkspaceSignaturesRef.current[k] !== sig;
+        });
 
         if (hasDirtyNonGradeSlice) {
           setCloudSyncStatus('saving');
@@ -1463,7 +1479,7 @@ export function useERaporStore() {
             previouslySyncedClassIds: knownSyncedClassIdsRef.current,
             allowedClassIds: allowedSyncedClassIdsRef.current,
             touchedGradeSubjectsByClass: touchedGradeSubjectsByClassRef.current,
-            excludeDocTypes: ['grades'],
+            excludeDocTypes: skipWaliSyncRef.current ? ['grades', 'wali'] : ['grades'],
             onBeforeWrite: recordSelfWrite,
           });
 
@@ -1513,11 +1529,22 @@ export function useERaporStore() {
   const refreshFromCloud = useCallback(async (): Promise<boolean> => {
     const npsnKey = normalizeNpsnKey(state.school.npsn);
     if (!currentUserId || DEMO_SEED_NPSNS.has(npsnKey)) return false;
+    const nowMs = Date.now();
+    if (nowMs - lastManualRefreshAtRef.current < 15_000) {
+      pushToast(
+        'info',
+        'Data sudah paling baru',
+        'Tunggu beberapa detik sebelum menyegarkan ulang dari server agar kuota tetap hemat.'
+      );
+      return true;
+    }
+    lastManualRefreshAtRef.current = nowMs;
     const cloudRes = await fetchFullCloudSchoolWorkspace(npsnKey, {
       forUserId: currentUserId,
       forceServer: true,
     });
     if (!cloudRes.ok || !cloudRes.found || !cloudRes.profile) {
+      lastManualRefreshAtRef.current = 0;
       pushToast(
         'error',
         'Gagal Memuat Ulang Data dari Server',
@@ -1541,7 +1568,7 @@ export function useERaporStore() {
       ekskulPlottings: hydrated.ekskulPlottings,
     });
     const allowedSet = scopedIds !== null ? new Set(scopedIds) : undefined;
-    primeCloudSignatures(npsnKey, hydrated, allowedSet);
+    primeCloudSignatures(npsnKey, hydrated, allowedSet, Boolean(cloudRes.skippedWaliDoc));
 
     const recovered = mergeUnsavedGradeDraftsIntoState(npsnKey, activeUser.id, hydrated);
     if (recovered.recoveredClassIds.length > 0) {
@@ -1751,6 +1778,10 @@ export function useERaporStore() {
 
       if (cloudRes.found && cloudRes.npsn) {
         const targetNpsnKey = normalizeNpsnKey(cloudRes.npsn);
+        // Prime shared license session cache immediately so useLicenseManager uses 0 extra reads after login
+        if (cloudRes.licenseRecord !== undefined) {
+          writeCachedLicense(targetNpsnKey, cloudRes.licenseRecord);
+        }
         let resolvedSchool: SchoolProfile;
         let resolvedUsers: UserAccount[];
         let resolvedSecurity: SchoolSecurityConfig;
@@ -1954,7 +1985,7 @@ export function useERaporStore() {
         }
 
         // Prime cloud signatures so hydrated state does not echo-write back
-        primeCloudSignatures(targetNpsnKey, nextState, allowedSet);
+        primeCloudSignatures(targetNpsnKey, nextState, allowedSet, Boolean(fullWorkspaceRes.skippedWaliDoc));
 
         // Restore any unsaved local grade drafts for this user on this device non-destructively
         const recovered = mergeUnsavedGradeDraftsIntoState(
@@ -2835,6 +2866,7 @@ export function useERaporStore() {
           school: state.school,
           users: nextUsersForCloud,
           security: state.security,
+          onlySyncIndexForUsers: [savedUser],
           deactivatedIdentifiers: removedIdentifiers.length > 0 ? removedIdentifiers : undefined,
           onBeforeWrite: recordSelfWrite,
         });
@@ -2845,6 +2877,7 @@ export function useERaporStore() {
             users: nextUsersForCloud,
             security: state.security,
           });
+          lastSyncedUsersSigRef.current = JSON.stringify(nextUsersForCloud);
           setCloudSyncStatus('saved');
         } else {
           setCloudSyncStatus('error');
@@ -3173,24 +3206,30 @@ export function useERaporStore() {
 
       const npsnKey = normalizeNpsnKey(state.school.npsn);
       if (!DEMO_SEED_NPSNS.has(npsnKey)) {
-        void syncSchoolAndAccountsToCloud({
+        const nextProfileSig = JSON.stringify({
+          npsn: npsnKey,
           school: state.school,
           users: remainingUsers,
           security: state.security,
-          deactivatedUsers: [target],
-          onBeforeWrite: (docKey, updatedAt) => {
-            lastWrittenTimestampsRef.current[docKey] = updatedAt;
-          },
-        }).then((res) => {
+        });
+        lastCloudSyncSignatureRef.current = nextProfileSig;
+        lastSyncedUsersSigRef.current = JSON.stringify(remainingUsers);
+        void enqueueCloudWrite(() =>
+          syncSchoolAndAccountsToCloud({
+            school: state.school,
+            users: remainingUsers,
+            security: state.security,
+            skipAccountIndexSync: true,
+            deactivatedUsers: [target],
+            onBeforeWrite: (docKey, updatedAt) => {
+              lastWrittenTimestampsRef.current[docKey] = updatedAt;
+            },
+          })
+        ).then((res) => {
           if (res.ok) {
-            lastCloudSyncSignatureRef.current = JSON.stringify({
-              npsn: npsnKey,
-              school: state.school,
-              users: remainingUsers,
-              security: state.security,
-            });
             setCloudSyncStatus('saved');
           } else {
+            lastCloudSyncSignatureRef.current = '';
             setCloudSyncStatus('error');
             pushToast(
               'error',
@@ -3300,6 +3339,7 @@ export function useERaporStore() {
           touchedCopy[cid] = new Set(set);
         }
         const activeUserIdOnLogout = currentUserId;
+        const prevSkipWali = skipWaliSyncRef.current;
         void enqueueCloudWrite(async () => {
           const flushRes = await syncWorkspaceDeltasToCloud({
             npsn: npsnKey,
@@ -3308,6 +3348,7 @@ export function useERaporStore() {
             previouslySyncedClassIds: prevClassIds,
             allowedClassIds: prevAllowedClassIds,
             touchedGradeSubjectsByClass: touchedCopy,
+            excludeDocTypes: prevSkipWali ? ['wali'] : undefined,
           });
           if (flushRes.ok && activeUserIdOnLogout) {
             for (const cid of Object.keys(touchedCopy)) {
@@ -3451,6 +3492,7 @@ export function useERaporStore() {
           school: nextSchoolAfterPurge,
           users: [primaryAdmin],
           security: nextSecurityAfterPurge,
+          skipAccountIndexSync: true,
           deactivatedUsers: removedUsers,
           onBeforeWrite: (docKey, updatedAt) => {
             lastWrittenTimestampsRef.current[docKey] = updatedAt;
@@ -3463,6 +3505,7 @@ export function useERaporStore() {
               users: [primaryAdmin],
               security: nextSecurityAfterPurge,
             });
+            lastSyncedUsersSigRef.current = JSON.stringify([primaryAdmin]);
           }
         });
       }
@@ -3590,23 +3633,29 @@ export function useERaporStore() {
       const mergedSchool: SchoolProfile = { ...state.school, ...sanitizedPatch };
       const mergedNpsnKey = normalizeNpsnKey(mergedSchool.npsn);
       if (!DEMO_SEED_NPSNS.has(mergedNpsnKey)) {
-        void syncSchoolAndAccountsToCloud({
+        const nextProfileSig = JSON.stringify({
+          npsn: mergedNpsnKey,
           school: mergedSchool,
           users: state.users,
           security: state.security,
-          onBeforeWrite: (docKey, updatedAt) => {
-            lastWrittenTimestampsRef.current[docKey] = updatedAt;
-          },
-        }).then((res) => {
+        });
+        // Mark signature synchronously so the 10s background debounce never double-writes schoolProfiles
+        lastCloudSyncSignatureRef.current = nextProfileSig;
+        void enqueueCloudWrite(() =>
+          syncSchoolAndAccountsToCloud({
+            school: mergedSchool,
+            users: state.users,
+            security: state.security,
+            skipAccountIndexSync: true,
+            onBeforeWrite: (docKey, updatedAt) => {
+              lastWrittenTimestampsRef.current[docKey] = updatedAt;
+            },
+          })
+        ).then((res) => {
           if (res.ok) {
-            lastCloudSyncSignatureRef.current = JSON.stringify({
-              npsn: mergedNpsnKey,
-              school: mergedSchool,
-              users: state.users,
-              security: state.security,
-            });
             setCloudSyncStatus('saved');
           } else {
+            lastCloudSyncSignatureRef.current = '';
             setCloudSyncStatus('error');
             pushToast(
               'error',

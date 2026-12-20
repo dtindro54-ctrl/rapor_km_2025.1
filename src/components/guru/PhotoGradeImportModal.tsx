@@ -85,7 +85,7 @@ async function prepareImagePayload(file: File): Promise<{
     el.src = dataUrl;
   });
 
-  const maxEdge = 1800;
+  const maxEdge = 1400;
   const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
   const targetW = Math.max(1, Math.round(img.width * scale));
   const targetH = Math.max(1, Math.round(img.height * scale));
@@ -107,10 +107,10 @@ async function prepareImagePayload(file: File): Promise<{
   ctx.fillRect(0, 0, targetW, targetH);
   ctx.drawImage(img, 0, 0, targetW, targetH);
 
-  const outputMime = file.type === 'image/png' && scale === 1 && file.size < 2_500_000
+  const outputMime = file.type === 'image/png' && scale === 1 && file.size < 1_000_000
     ? 'image/png'
     : 'image/jpeg';
-  const compressedUrl = canvas.toDataURL(outputMime, 0.88);
+  const compressedUrl = canvas.toDataURL(outputMime, 0.8);
   const commaIdx = compressedUrl.indexOf(',');
   const base64 = commaIdx >= 0 ? compressedUrl.slice(commaIdx + 1) : compressedUrl;
 
@@ -133,6 +133,9 @@ export function PhotoGradeImportModal({
 }: PhotoGradeImportModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const scanCacheRef = useRef<Map<string, { payload: ExtractedGradesPayload; previewUrl: string }>>(
+    new Map()
+  );
 
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [fileName, setFileName] = useState<string>('');
@@ -168,7 +171,7 @@ export function PhotoGradeImportModal({
   };
 
   const processFile = async (file: File | null) => {
-    if (!file) return;
+    if (!file || isScanning) return;
     const allowedMimes = new Set([
       'image/jpeg',
       'image/jpg',
@@ -184,6 +187,35 @@ export function PhotoGradeImportModal({
     }
     if (file.size > 15 * 1024 * 1024) {
       setErrorMsg('Ukuran file foto melebihi 15 MB. Silakan gunakan foto yang lebih kecil.');
+      return;
+    }
+
+    const cacheKey = `${file.name}::${file.size}::${file.lastModified}::${subjectName}::${className}::${daftarTP.map((t) => t.id).join(',')}`;
+    const cachedScan = scanCacheRef.current.get(cacheKey);
+    if (cachedScan) {
+      setErrorMsg('');
+      setFileName(file.name);
+      setPreviewUrl(cachedScan.previewUrl);
+      setResult(cachedScan.payload);
+      setSingleColumnTarget('AUTO');
+      const cachedRows: EditableRow[] = (cachedScan.payload.matchedStudents ?? []).map((item) => {
+        const scoresMap: Record<string, number> = {};
+        for (const sc of item.scores) {
+          scoresMap[sc.tpId] = sc.score;
+        }
+        return {
+          studentId: item.studentId,
+          selected: true,
+          detectedName: item.detectedName,
+          confidence: item.confidence,
+          scores: scoresMap,
+        };
+      });
+      const orderIndex = new Map(students.map((s, idx) => [s.id, idx]));
+      cachedRows.sort(
+        (a, b) => (orderIndex.get(a.studentId) ?? 999) - (orderIndex.get(b.studentId) ?? 999)
+      );
+      setEditableRows(cachedRows);
       return;
     }
 
@@ -229,6 +261,12 @@ export function PhotoGradeImportModal({
       if (!response.ok) {
         throw new Error(payload.error || 'Gagal membaca nilai dari foto.');
       }
+
+      if (scanCacheRef.current.size >= 10) {
+        const oldestKey = scanCacheRef.current.keys().next().value;
+        if (oldestKey) scanCacheRef.current.delete(oldestKey);
+      }
+      scanCacheRef.current.set(cacheKey, { payload, previewUrl: nextPreview });
 
       setResult(payload);
       setSingleColumnTarget('AUTO');

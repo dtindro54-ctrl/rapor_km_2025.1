@@ -6,6 +6,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  query,
   setDoc,
 } from 'firebase/firestore';
 import { SchoolProfile } from '../types/erapor';
@@ -28,9 +30,11 @@ import {
   LicenseStatus,
   normalizeNpsnKey,
   PaymentConfirmationSubmission,
+  readCachedLicense,
   resolveEffectiveLicenseStatus,
   SchoolLicenseRecord,
   verifySuperAdminPin,
+  writeCachedLicense,
 } from '../utils/licenseConfig';
 import { isSafeRasterImageDataUrl } from '../utils/securityUtils';
 import {
@@ -59,32 +63,7 @@ interface FirestoreSchoolLicenseDoc {
   updatedAt: string;
 }
 
-const LICENSE_SESSION_CACHE_PREFIX = 'erapor_license_cache_v1::';
-const LICENSE_SESSION_CACHE_TTL_MS = 15 * 60 * 1000; // 15 menit (tahan reload tab saat pindah ke WA)
-
-function readCachedLicense(npsnKey: string): SchoolLicenseRecord | null | undefined {
-  try {
-    const raw = sessionStorage.getItem(`${LICENSE_SESSION_CACHE_PREFIX}${npsnKey}`);
-    if (!raw) return undefined;
-    const parsed = JSON.parse(raw) as { cachedAt?: number; record?: SchoolLicenseRecord | null };
-    if (!parsed || typeof parsed.cachedAt !== 'number') return undefined;
-    if (Date.now() - parsed.cachedAt > LICENSE_SESSION_CACHE_TTL_MS) return undefined;
-    return parsed.record ?? null;
-  } catch {
-    return undefined;
-  }
-}
-
-function writeCachedLicense(npsnKey: string, record: SchoolLicenseRecord | null): void {
-  try {
-    sessionStorage.setItem(
-      `${LICENSE_SESSION_CACHE_PREFIX}${npsnKey}`,
-      JSON.stringify({ cachedAt: Date.now(), record })
-    );
-  } catch {
-    // Ignore sessionStorage restrictions
-  }
-}
+const SUPER_ADMIN_FETCH_COOLDOWN_MS = 60 * 1000; // 60 detik cache saat buka/tutup modal Super Admin
 
 function buildCleanSchoolPayload(params: {
   npsn: string;
@@ -146,6 +125,7 @@ export function useLicenseManager(
 
   // Prevents auto-syncing a school that Super Admin just deleted in this session
   const recentlyDeletedNpsnRef = useRef<Set<string>>(new Set());
+  const lastAdminFetchAtRef = useRef<number>(0);
 
   const currentNpsnKey = normalizeNpsnKey(school.npsn);
 
@@ -293,8 +273,8 @@ export function useLicenseManager(
     return () => window.clearTimeout(timer);
   }, [activeSchoolDoc, currentNpsnKey, school.namaSekolah]);
 
-  // Quota-efficient one-time fetch for Super Admin collections (avoids heavy continuous onSnapshot on 650KB proof images)
-  const loadSuperAdminCollections = useCallback(async () => {
+  // Quota-efficient bounded one-time fetch for Super Admin collections (with 60s cache on modal reopen)
+  const loadSuperAdminCollections = useCallback(async (force = false) => {
     if (!isSuperAdminAuthorized) return;
     if (CLOUD_FIRESTORE_PAUSED) {
       setAdminLoading(false);
@@ -303,12 +283,15 @@ export function useLicenseManager(
       );
       return;
     }
+    if (!force && lastAdminFetchAtRef.current > 0 && Date.now() - lastAdminFetchAtRef.current < SUPER_ADMIN_FETCH_COOLDOWN_MS) {
+      return;
+    }
     setAdminLoading(true);
     setAdminLoadError(null);
     try {
       const [licensesSnap, submissionsSnap, configSnap] = await Promise.all([
-        getDocs(collection(db, 'schoolLicenses')),
-        getDocs(collection(db, 'licenseSubmissions')),
+        getDocs(query(collection(db, 'schoolLicenses'), limit(200))),
+        getDocs(query(collection(db, 'licenseSubmissions'), limit(200))),
         getDoc(doc(db, 'appConfig', 'superAdmin')).catch(() => null),
       ]);
 
@@ -351,6 +334,7 @@ export function useLicenseManager(
       } else {
         setSuperAdminPinHash(undefined);
       }
+      lastAdminFetchAtRef.current = Date.now();
       setAdminLoadError(null);
     } catch (error) {
       const errMsg = isFirestoreQuotaError(error)
@@ -377,7 +361,7 @@ export function useLicenseManager(
     if (!superAdminModalOpen || !isSuperAdminAuthorized) {
       return;
     }
-    void loadSuperAdminCollections();
+    void loadSuperAdminCollections(false);
   }, [superAdminModalOpen, isSuperAdminAuthorized, loadSuperAdminCollections]);
 
   const currentRecord: SchoolLicenseRecord = useMemo(() => {
@@ -1003,7 +987,7 @@ export function useLicenseManager(
     activeSchoolLoading,
     adminLoading,
     adminLoadError,
-    refreshSuperAdminData: loadSuperAdminCollections,
+    refreshSuperAdminData: () => loadSuperAdminCollections(true),
     currentRecord,
     effectiveStatus,
     isActive,

@@ -155,3 +155,30 @@ export function resolveEffectiveLicenseStatus(
   }
   return record.status;
 }
+
+const LICENSE_SESSION_CACHE_PREFIX = 'erapor_license_cache_v1::';
+const LICENSE_SESSION_CACHE_TTL_MS = 60 * 60 * 1000; // 60 menit (hemat kuota baca Firestore)
+
+export function readCachedLicense(npsnKey: string): SchoolLicenseRecord | null | undefined {
+  try {
+    const raw = sessionStorage.getItem(`${LICENSE_SESSION_CACHE_PREFIX}${npsnKey}`);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { cachedAt?: number; record?: SchoolLicenseRecord | null };
+    if (!parsed || typeof parsed.cachedAt !== 'number') return undefined;
+    if (Date.now() - parsed.cachedAt > LICENSE_SESSION_CACHE_TTL_MS) return undefined;
+    return parsed.record ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeCachedLicense(npsnKey: string, record: SchoolLicenseRecord | null): void {
+  try {
+    sessionStorage.setItem(
+      `${LICENSE_SESSION_CACHE_PREFIX}${npsnKey}`,
+      JSON.stringify({ cachedAt: Date.now(), record })
+    );
+  } catch {
+    // Ignore sessionStorage restrictions
+  }
+}

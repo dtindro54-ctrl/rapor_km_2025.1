@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  limit,
   onSnapshot,
   query,
   runTransaction,
@@ -398,13 +399,14 @@ function stripUndefinedDeep<T>(input: T): T {
 }
 
 async function sanitizeSchoolForCloud(school: SchoolProfile, npsnKey: string): Promise<SchoolProfile> {
+  // Compact raster logos to <= 42 KB (260px) to reduce Firestore Enterprise read/write units by ~75%
   const logoKiri =
-    school.logoKiri && school.logoKiri.startsWith('data:image/') && school.logoKiri.length > 180_000
-      ? await compressProofImageDataUrl(school.logoKiri, 420, 160_000)
+    school.logoKiri && school.logoKiri.startsWith('data:image/') && school.logoKiri.length > 48_000
+      ? await compressProofImageDataUrl(school.logoKiri, 260, 42_000)
       : school.logoKiri || '';
   const logoKanan =
-    school.logoKanan && school.logoKanan.startsWith('data:image/') && school.logoKanan.length > 180_000
-      ? await compressProofImageDataUrl(school.logoKanan, 420, 160_000)
+    school.logoKanan && school.logoKanan.startsWith('data:image/') && school.logoKanan.length > 48_000
+      ? await compressProofImageDataUrl(school.logoKanan, 260, 42_000)
       : school.logoKanan || '';
 
   return stripUndefinedDeep<SchoolProfile>({
@@ -553,6 +555,8 @@ export async function syncSchoolAndAccountsToCloud(params: {
   security?: SchoolSecurityConfig;
   deactivatedUsers?: UserAccount[];
   deactivatedIdentifiers?: string[];
+  skipAccountIndexSync?: boolean;
+  onlySyncIndexForUsers?: UserAccount[];
   onBeforeWrite?: (docKey: string, updatedAt: string) => void;
   force?: boolean;
 }): Promise<{ ok: boolean; updatedAt?: string; error?: string }> {
@@ -588,14 +592,28 @@ export async function syncSchoolAndAccountsToCloud(params: {
 
     // Collect all currently active identifiers across sanitized users so we never deactivate an active one
     const activeIdentifiers = new Set<string>();
-    const indexWrites: Promise<void>[] = [];
     for (const user of sanitizedUsers) {
+      if (!user.id || user.id.length < 3 || !user.username || user.username.length < 2) {
+        continue;
+      }
+      for (const rawId of getAccountLookupIdentifiers(user)) {
+        activeIdentifiers.add(rawId);
+      }
+    }
+
+    const indexWrites: Promise<void>[] = [];
+    const targetUsersForIndex = params.skipAccountIndexSync
+      ? []
+      : params.onlySyncIndexForUsers
+      ? sanitizeUsersForCloud(params.onlySyncIndexForUsers)
+      : sanitizedUsers;
+
+    for (const user of targetUsersForIndex) {
       if (!user.id || user.id.length < 3 || !user.username || user.username.length < 2) {
         continue;
       }
       const identifiers = getAccountLookupIdentifiers(user);
       for (const rawId of identifiers) {
-        activeIdentifiers.add(rawId);
         indexWrites.push(
           (async () => {
             try {
@@ -1410,7 +1428,7 @@ export async function fetchFullCloudSchoolWorkspace(
     forceServer?: boolean;
     prefetchedProfile?: CloudSchoolProfileDoc;
   }
-): Promise<FullCloudSchoolWorkspaceResult & { loadedClassIds?: string[] }> {
+): Promise<FullCloudSchoolWorkspaceResult & { loadedClassIds?: string[]; skippedWaliDoc?: boolean }> {
   const npsnKey = normalizeNpsnKey(npsn);
   if (CLOUD_FIRESTORE_PAUSED || DEMO_SEED_NPSNS.has(npsnKey)) {
     return { ok: true, found: false, hasMasterDoc: false, hasCptpDoc: false };
@@ -1446,8 +1464,9 @@ export async function fetchFullCloudSchoolWorkspace(
     const ekskulPlottings: EkskulPembinaAssignment[] = masterDoc?.ekskulPlottings ?? [];
 
     let targetClasses = classes;
+    let matchedUser: UserAccount | undefined;
     if (options?.forUserId) {
-      const matchedUser = profile.users.find((u) => u.id === options.forUserId);
+      matchedUser = profile.users.find((u) => u.id === options.forUserId);
       if (matchedUser) {
         const scopedIds = resolveScopedClassIdsForUser({
           user: matchedUser,
@@ -1461,6 +1480,30 @@ export async function fetchFullCloudSchoolWorkspace(
         }
       }
     }
+
+    const hasEkskulRole = matchedUser
+      ? Boolean(matchedUser.isPembinaEkskul) ||
+        ekskulPlottings.some((e) => e.teacherId === matchedUser!.id)
+      : true;
+    const needsWaliForClass = (cls: ClassRoom): boolean => {
+      if (!matchedUser) return true;
+      if (
+        matchedUser.role === 'ADMIN' ||
+        matchedUser.isKoordinatorKokurikuler ||
+        hasEkskulRole
+      ) {
+        return true;
+      }
+      if (cls.waliKelasId === matchedUser.id || matchedUser.waliKelasId === cls.id) {
+        return true;
+      }
+      if (cls.jenjang === 'SMK' || cls.jenjang === 'PAUD') {
+        return true;
+      }
+      return false;
+    };
+    const skippedWaliDoc =
+      Boolean(matchedUser) && targetClasses.length > 0 && targetClasses.every((c) => !needsWaliForClass(c));
 
     const students: Student[] = [];
     const grades: StudentSubjectGrade[] = [];
@@ -1477,6 +1520,7 @@ export async function fetchFullCloudSchoolWorkspace(
       await Promise.all(
         batch.map(async (cls) => {
           const safeCid = toSafeClassDocId(cls.id);
+          const loadWali = needsWaliForClass(cls);
           const [stuSnap, grdSnap, waliSnap, attSnap] = await Promise.all([
             getDocServerFirst(
               doc(db, 'schoolProfiles', npsnKey, 'workspace', `students__${safeCid}`),
@@ -1486,10 +1530,12 @@ export async function fetchFullCloudSchoolWorkspace(
               doc(db, 'schoolProfiles', npsnKey, 'workspace', `grades__${safeCid}`),
               preferServer
             ),
-            getDocServerFirst(
-              doc(db, 'schoolProfiles', npsnKey, 'workspace', `wali__${safeCid}`),
-              preferServer
-            ),
+            loadWali
+              ? getDocServerFirst(
+                  doc(db, 'schoolProfiles', npsnKey, 'workspace', `wali__${safeCid}`),
+                  preferServer
+                )
+              : Promise.resolve(null),
             getDocServerFirst(
               doc(db, 'schoolProfiles', npsnKey, 'workspace', `attendance__${safeCid}`),
               preferServer
@@ -1504,7 +1550,7 @@ export async function fetchFullCloudSchoolWorkspace(
             const d = grdSnap.data() as WorkspaceGradesDoc;
             if (Array.isArray(d.items)) grades.push(...d.items);
           }
-          if (waliSnap.exists()) {
+          if (waliSnap && waliSnap.exists()) {
             const d = waliSnap.data() as WorkspaceWaliDoc;
             if (Array.isArray(d.waliRecords)) waliRecords.push(...d.waliRecords);
             if (Array.isArray(d.paudRecords)) paudRecords.push(...d.paudRecords);
@@ -1528,6 +1574,7 @@ export async function fetchFullCloudSchoolWorkspace(
       hasMasterDoc: Boolean(masterDoc),
       hasCptpDoc: Boolean(cptpDoc),
       loadedClassIds: targetClasses.map((c) => c.id),
+      skippedWaliDoc,
       workspace: {
         subjects: masterDoc?.subjects ?? [],
         ekskulOptions: masterDoc?.ekskulOptions ?? [],
@@ -1884,7 +1931,9 @@ export async function deleteCloudSchoolProfile(npsn: string): Promise<void> {
   try {
     // 1. Delete all workspace subcollection documents under /schoolProfiles/{npsn}/workspace
     try {
-      const workspaceSnap = await getDocs(collection(db, 'schoolProfiles', npsnKey, 'workspace'));
+      const workspaceSnap = await getDocs(
+        query(collection(db, 'schoolProfiles', npsnKey, 'workspace'), limit(500))
+      );
       await Promise.all(workspaceSnap.docs.map((d) => deleteDoc(d.ref)));
     } catch {
       // Ignore if subcollection is empty
@@ -1894,7 +1943,8 @@ export async function deleteCloudSchoolProfile(npsn: string): Promise<void> {
     try {
       const idxQuery = query(
         collection(db, 'schoolAccountIndex'),
-        where('npsn', '==', npsnKey)
+        where('npsn', '==', npsnKey),
+        limit(500)
       );
       const idxSnap = await getDocs(idxQuery);
       await Promise.all(idxSnap.docs.map((d) => deleteDoc(d.ref)));
